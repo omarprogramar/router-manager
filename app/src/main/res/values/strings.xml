@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">مدير المودم</string>
+    <string name="app_subtitle">محلي فقط • آمن • بدون حسابات</string>
+
+    <string name="nav_home">الرئيسية</string>
+    <string name="nav_devices">الأجهزة</string>
+    <string name="nav_limit">حد العدد</string>
+    <string name="nav_security">الأمان والنسخ</string>
+
+    <string name="label_gateway">عنوان المودم</string>
+    <string name="label_username">اسم المستخدم</string>
+    <string name="label_password">كلمة المرور</string>
+    <string name="label_remember_encrypted">حفظ كلمة المرور مشفرة على هذا الجهاز فقط</string>
+    <string name="btn_connect">اتصال بالمودم</string>
+    <string name="btn_discover">اكتشاف تلقائي</string>
+    <string name="btn_disconnect">خروج</string>
+    <string name="btn_refresh">تحديث</string>
+    <string name="btn_apply">حفظ وتطبيق التغيير</string>
+    <string name="btn_backup_now">إنشاء نسخة احتياطية الآن</string>
+    <string name="btn_block">منع</string>
+    <string name="btn_allow">سماح</string>
+    <string name="btn_restore">استعادة</string>
+    <string name="btn_delete">حذف</string>
+
+    <string name="badge_estimated">تقديري</string>
+    <string name="badge_blocked">محظور</string>
+    <string name="badge_unsupported">غير مدعوم على مودمك</string>
+</resources>
