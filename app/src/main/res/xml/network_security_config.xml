@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  DSL-124 (ME_1.00) serves its local admin interface over HTTP without TLS.
+  Android network_security_config cannot express RFC1918 CIDR ranges directly,
+  so LocalHttpClient enforces strict RFC1918 private-LAN-only host validation in code
+  and rejects all public internet hosts before opening any socket.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

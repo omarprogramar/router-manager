@@ -1,0 +1,142 @@
+name: Android Build (arm64) & Tests
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main, "antigravity/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Ensure Android SDK platform & build-tools 35
+        run: |
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Run core JVM fixture tests
+        run: ./gradlew :core:test --stacktrace
+
+      # Restore fixed dev keystore cache only when repo secrets are not yet configured.
+      # IMPORTANT: No keys or passwords are stored in the repository.
+      - name: Restore fixed test keystore cache (fallback)
+        id: dev_ks_cache
+        if: ${{ env.HAS_SECRETS != 'true' }}
+        env:
+          HAS_SECRETS: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' && secrets.ANDROID_KEYSTORE_PASSWORD != '' && secrets.ANDROID_KEY_ALIAS != '' && secrets.ANDROID_KEY_PASSWORD != '' }}
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/router-manager-dev-signing
+          key: router-manager-fixed-dev-keystore-v1
+
+      - name: Prepare fixed signing configuration
+        env:
+          SECRET_KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          SECRET_KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          SECRET_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          SECRET_KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$SECRET_KS_B64" && -n "$SECRET_KS_PASS" && -n "$SECRET_KEY_ALIAS" && -n "$SECRET_KEY_PASS" ]]; then
+            KS_PATH="$RUNNER_TEMP/release-signing.jks"
+            printf '%s' "$SECRET_KS_B64" | base64 -d > "$KS_PATH"
+            echo "ANDROID_KEYSTORE_PATH=$KS_PATH" >> "$GITHUB_ENV"
+            echo "ANDROID_KEYSTORE_PASSWORD=$SECRET_KS_PASS" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_ALIAS=$SECRET_KEY_ALIAS" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_PASSWORD=$SECRET_KEY_PASS" >> "$GITHUB_ENV"
+            echo "SIGNING_MODE=github-secrets" >> "$GITHUB_ENV"
+            echo "Using permanent GitHub Secrets keystore."
+          else
+            DIR="$RUNNER_TEMP/router-manager-dev-signing"
+            mkdir -p "$DIR"
+            KS_PATH="$DIR/dev-fixed.jks"
+            PASS_PATH="$DIR/dev-fixed.pass"
+            ALIAS="router-manager-dev"
+            if [[ ! -f "$KS_PATH" || ! -f "$PASS_PATH" ]]; then
+              openssl rand -hex 24 > "$PASS_PATH"
+              chmod 600 "$PASS_PATH"
+              PASS="$(cat "$PASS_PATH")"
+              keytool -genkeypair -v \
+                -keystore "$KS_PATH" \
+                -storepass "$PASS" \
+                -alias "$ALIAS" \
+                -keypass "$PASS" \
+                -keyalg RSA \
+                -keysize 2048 \
+                -validity 3650 \
+                -dname "CN=RouterManager Dev, O=LocalOnly, C=YE"
+              echo "Created new cached fixed dev keystore (first run)."
+            else
+              echo "Reusing cached fixed dev keystore."
+            fi
+            PASS="$(cat "$PASS_PATH")"
+            echo "::add-mask::$PASS"
+            echo "ANDROID_KEYSTORE_PATH=$KS_PATH" >> "$GITHUB_ENV"
+            echo "ANDROID_KEYSTORE_PASSWORD=$PASS" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_ALIAS=$ALIAS" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_PASSWORD=$PASS" >> "$GITHUB_ENV"
+            echo "SIGNING_MODE=cached-dev-keystore" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build arm64 release APK
+        run: ./gradlew :app:assembleRelease --stacktrace
+
+      - name: Verify APK signature and report exact size
+        run: |
+          set -euo pipefail
+          APK_PATH="$(find app/build/outputs/apk/release -name '*.apk' | head -n 1)"
+          if [[ -z "$APK_PATH" ]]; then
+            echo "ERROR: No release APK found!"
+            exit 1
+          fi
+          SIZE_BYTES="$(stat -c%s "$APK_PATH")"
+          SIZE_KB="$(awk "BEGIN { printf \"%.1f\", $SIZE_BYTES / 1024 }")"
+          SIZE_MB="$(awk "BEGIN { printf \"%.2f\", $SIZE_BYTES / 1048576 }")"
+          SHA256="$(sha256sum "$APK_PATH" | awk '{print $1}')"
+          APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          CERT_INFO="$("$APKSIGNER" verify --print-certs "$APK_PATH" | grep 'SHA-256 digest' | head -n 1)"
+
+          echo "APK: $APK_PATH"
+          echo "Size: $SIZE_BYTES bytes ($SIZE_KB KB / $SIZE_MB MB)"
+          echo "SHA-256: $SHA256"
+          echo "$CERT_INFO"
+          echo "APK_PATH=$APK_PATH" >> "$GITHUB_ENV"
+
+          {
+            echo "## Build Summary (arm64-v8a)"
+            echo "- **APK:** \`$(basename "$APK_PATH")\`"
+            echo "- **Size:** **$SIZE_KB KB** ($SIZE_MB MB / $SIZE_BYTES bytes)"
+            echo "- **APK SHA-256:** \`$SHA256\`"
+            echo "- **Signing mode:** \`$SIGNING_MODE\`"
+            echo "- **Signing cert:** \`$CERT_INFO\`"
+            if [[ "$SIGNING_MODE" != "github-secrets" ]]; then
+              echo ""
+              echo "> **Note:** Using cached fixed test keystore (\`router-manager-fixed-dev-keystore-v1\`). For permanent signing that survives GitHub Actions cache eviction (>7 days inactive), add repository secrets: \`ANDROID_KEYSTORE_BASE64\`, \`ANDROID_KEYSTORE_PASSWORD\`, \`ANDROID_KEY_ALIAS\`, \`ANDROID_KEY_PASSWORD\`."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload signed arm64 APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: router-manager-arm64-release
+          path: ${{ env.APK_PATH }}
+          retention-days: 30

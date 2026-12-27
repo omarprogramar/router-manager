@@ -1,0 +1,28 @@
+# Gradle & Android build outputs
+.gradle/
+build/
+**/build/
+local.properties
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# Secrets & signing keys — NEVER commit keys or passwords
+*.jks
+*.keystore
+*.p12
+*.pem
+*.key
+signing.properties
+keystore.properties
+.env
+.env.*
+
+# IDE files
+.idea/
+*.iml
+.vscode/
+.DS_Store
+captures/
+*.log

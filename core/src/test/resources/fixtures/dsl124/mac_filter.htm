@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html>
+<head><title>MAC Filter</title></head>
+<body>
+  <form method="POST" action="/submit.htm">
+    <table>
+      <tr>
+        <td>Enable MAC Filter</td>
+        <td><input type="checkbox" name="enableMacFilter" value="1" __CHECKED__></td>
+      </tr>
+      <tr>
+        <td>Default Policy</td>
+        <td>
+          <select name="defaultPolicy">
+            <option value="deny" selected>Deny</option>
+            <option value="allow">Allow</option>
+          </select>
+        </td>
+      </tr>
+    </table>
+    <table>
+      <tr><th>MAC Address</th><th>Comment</th></tr>
+      __ROWS__
+    </table>
+  </form>
+</body>
+</html>
