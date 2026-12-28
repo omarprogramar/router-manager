@@ -176,6 +176,8 @@ class BackupResilienceTest {
             when (path) {
                 "/login.cgi" -> writeHttp(out, "200 OK", "text/html", "<html>OK</html>", withContentLength = true)
                 "/status.htm" -> writeHttp(out, "200 OK", "text/html", fixture("status_device.htm"), withContentLength = true)
+                "/menu.htm" -> writeHttp(out, "200 OK", "text/html", "<html><body><a href='/wladvanced.htm'>Client Limit</a></body></html>", withContentLength = true)
+                "/wladvanced.htm" -> writeHttp(out, "200 OK", "text/html", fixture("wlan_advanced.htm").replace("__CHECKED__", "").replace("__MAX__", "16"), withContentLength = true)
                 "/form2saveConf.cgi", "/submit.htm", "/form2saveconf.cgi" -> {
                     val hdr = "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: application/octet-stream;\r\n\r\n"
                     out.write(hdr.toByteArray(StandardCharsets.ISO_8859_1))

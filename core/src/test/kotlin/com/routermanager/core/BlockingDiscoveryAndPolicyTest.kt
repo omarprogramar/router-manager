@@ -168,12 +168,12 @@ class BlockingDiscoveryAndPolicyTest {
             requests.clear()
 
             val rule = ContentBlockRule("b1", "ALL", "test", emptySet(), listOf("example.com"))
-            val res = executor.applyContentBlockRule(adapter, "DSL-124", rule) as AdapterResult.Success
-            assertFalse(res.data.applied)
-            assertFalse(res.data.verified)
+            val res = executor.applyContentBlockRule(adapter, "DSL-124", rule)
+            assertTrue("Missing blocking page must return Failure(UnsupportedFeature), got $res", res is AdapterResult.Failure)
+            assertTrue((res as AdapterResult.Failure).error is RouterError.UnsupportedFeature)
             assertFalse("Must NEVER POST /submit.htm blindly", requests.contains("POST /submit.htm"))
             val report = adapter.diagnosticsLog().formatReport(
-                "0.2.2", "API 35", "127.0.0.1", adapter.adapterId, "ok", adapter.discoveredBlockingSummary()
+                "0.3.0", "API 35", "127.0.0.1", adapter.adapterId, "ok", adapter.discoveredBlockingSummary(), adapter.featureAuditSummary()
             )
             assertTrue("Diagnostics must record discovered menu links", report.contains("/dhcptbl.htm"))
         } finally {

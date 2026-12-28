@@ -2,7 +2,10 @@
 <html>
 <head><title>QoS</title></head>
 <body>
-  <input type="checkbox" name="qosEnable" value="1" __EN__>
+  <form method="POST" action="/submit.htm">
+    <input type="checkbox" name="qosEnable" value="1" __EN__>
+    <input type="submit" name="submit.htm?qos.htm" value="Save Changes">
+  </form>
   <table>
     <tr><th>ID</th><th>MAC</th><th>Label</th><th>Priority</th></tr>
     __ROWS__

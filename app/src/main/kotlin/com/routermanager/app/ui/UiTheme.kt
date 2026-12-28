@@ -56,70 +56,70 @@ object UiTheme {
     )
 
     val LIGHT = Palette(
-        screenBg = Color.parseColor("#F1F5F9"),
+        screenBg = Color.parseColor("#F5F7FA"),
         cardBg = Color.parseColor("#FFFFFF"),
-        cardBorder = Color.parseColor("#E2E8F0"),
+        cardBorder = Color.parseColor("#E3E8EF"),
         navBg = Color.parseColor("#FFFFFF"),
-        navBorder = Color.parseColor("#CBD5E1"),
-        headerBg = Color.parseColor("#0F766E"),
-        headerPillBg = Color.parseColor("#115E59"),
+        navBorder = Color.parseColor("#E2E8F0"),
+        headerBg = Color.parseColor("#0D736B"),
+        headerPillBg = Color.parseColor("#0F5E57"),
         inputBg = Color.parseColor("#F8FAFC"),
-        inputBorder = Color.parseColor("#CBD5E1"),
+        inputBorder = Color.parseColor("#D1D9E4"),
         loadingBg = Color.parseColor("#EBFFFFFF"),
-        textPrimary = Color.parseColor("#0F172A"),
-        textSecondary = Color.parseColor("#334155"),
+        textPrimary = Color.parseColor("#111827"),
+        textSecondary = Color.parseColor("#475569"),
         textMuted = Color.parseColor("#64748B"),
-        accent = Color.parseColor("#0F766E"),
-        accentSolid = Color.parseColor("#0F766E"),
+        accent = Color.parseColor("#0D9488"),
+        accentSolid = Color.parseColor("#0D736B"),
         accentSoft = Color.parseColor("#CCFBF1"),
-        btnSecondaryBg = Color.parseColor("#FFFFFF"),
-        btnSecondaryBorder = Color.parseColor("#CBD5E1"),
-        btnSecondaryText = Color.parseColor("#0F766E"),
-        okBg = Color.parseColor("#DCFCE7"),
-        okBorder = Color.parseColor("#86EFAC"),
+        btnSecondaryBg = Color.parseColor("#F8FAFC"),
+        btnSecondaryBorder = Color.parseColor("#D6DEE8"),
+        btnSecondaryText = Color.parseColor("#0D736B"),
+        okBg = Color.parseColor("#ECFDF5"),
+        okBorder = Color.parseColor("#A7F3D0"),
         okText = Color.parseColor("#065F46"),
-        warnBg = Color.parseColor("#FEF3C7"),
-        warnBorder = Color.parseColor("#FCD34D"),
+        warnBg = Color.parseColor("#FFFBEB"),
+        warnBorder = Color.parseColor("#FDE68A"),
         warnText = Color.parseColor("#92400E"),
-        dangerBg = Color.parseColor("#FEE2E2"),
-        dangerBorder = Color.parseColor("#FCA5A5"),
+        dangerBg = Color.parseColor("#FEF2F2"),
+        dangerBorder = Color.parseColor("#FECACA"),
         dangerText = Color.parseColor("#991B1B"),
-        infoBg = Color.parseColor("#E0F2FE"),
-        infoBorder = Color.parseColor("#7DD3FC"),
+        infoBg = Color.parseColor("#F0F9FF"),
+        infoBorder = Color.parseColor("#BAE6FD"),
         infoText = Color.parseColor("#075985")
     )
 
     val DARK = Palette(
-        screenBg = Color.parseColor("#0B1120"),
-        cardBg = Color.parseColor("#131C2E"),
-        cardBorder = Color.parseColor("#243248"),
-        navBg = Color.parseColor("#0F172A"),
-        navBorder = Color.parseColor("#243248"),
-        headerBg = Color.parseColor("#0B4F4A"),
-        headerPillBg = Color.parseColor("#134E4A"),
+        screenBg = Color.parseColor("#0C121D"),
+        cardBg = Color.parseColor("#151F30"),
+        cardBorder = Color.parseColor("#253247"),
+        navBg = Color.parseColor("#101826"),
+        navBorder = Color.parseColor("#243044"),
+        headerBg = Color.parseColor("#0D4A45"),
+        headerPillBg = Color.parseColor("#145952"),
         inputBg = Color.parseColor("#1B263B"),
-        inputBorder = Color.parseColor("#334155"),
+        inputBorder = Color.parseColor("#314158"),
         loadingBg = Color.parseColor("#F00F172A"),
         textPrimary = Color.parseColor("#F1F5F9"),
         textSecondary = Color.parseColor("#CBD5E1"),
         textMuted = Color.parseColor("#94A3B8"),
         accent = Color.parseColor("#2DD4BF"),
         accentSolid = Color.parseColor("#0D9488"),
-        accentSoft = Color.parseColor("#115E59"),
-        btnSecondaryBg = Color.parseColor("#1E293B"),
-        btnSecondaryBorder = Color.parseColor("#3B4C66"),
+        accentSoft = Color.parseColor("#134E4A"),
+        btnSecondaryBg = Color.parseColor("#1B2638"),
+        btnSecondaryBorder = Color.parseColor("#314158"),
         btnSecondaryText = Color.parseColor("#5EEAD4"),
-        okBg = Color.parseColor("#0B2E26"),
-        okBorder = Color.parseColor("#115E59"),
+        okBg = Color.parseColor("#0D2F27"),
+        okBorder = Color.parseColor("#155E4E"),
         okText = Color.parseColor("#6EE7B7"),
-        warnBg = Color.parseColor("#36260A"),
-        warnBorder = Color.parseColor("#784E10"),
+        warnBg = Color.parseColor("#30230D"),
+        warnBorder = Color.parseColor("#6B4B13"),
         warnText = Color.parseColor("#FCD34D"),
-        dangerBg = Color.parseColor("#3A151B"),
-        dangerBorder = Color.parseColor("#7F1D1D"),
+        dangerBg = Color.parseColor("#33181E"),
+        dangerBorder = Color.parseColor("#732530"),
         dangerText = Color.parseColor("#FCA5A5"),
-        infoBg = Color.parseColor("#0F2940"),
-        infoBorder = Color.parseColor("#1E4E75"),
+        infoBg = Color.parseColor("#10253A"),
+        infoBorder = Color.parseColor("#1F476B"),
         infoText = Color.parseColor("#7DD3FC")
     )
 
@@ -155,6 +155,37 @@ object UiTheme {
         return LayerDrawable(arrayOf(borderLayer, fillLayer)).apply {
             setLayerInset(1, 0, 2, 0, 0)
         }
+    }
+
+    fun applyNavItemStyle(tv: TextView, active: Boolean, dark: Boolean) {
+        val p = palette(dark)
+        val density = tv.resources.displayMetrics.density
+        if (active) {
+            tv.background = roundedBox(p.accentSoft, p.accentSoft, 14f * density, 0)
+            tv.setTextColor(p.accent)
+        } else {
+            tv.background = null
+            tv.setTextColor(p.textMuted)
+        }
+    }
+
+    fun applyBannerContainerStyle(
+        container: View,
+        textView: TextView,
+        detailsBtn: TextView,
+        closeBtn: TextView,
+        tone: Tone,
+        dark: Boolean
+    ) {
+        val p = palette(dark)
+        val density = container.resources.displayMetrics.density
+        val (bg, border, txt) = toneColors(p, tone)
+        container.backgroundTintList = null
+        container.background = roundedBox(bg, border, 14f * density, 2)
+        textView.setTextColor(txt)
+        detailsBtn.setTextColor(txt)
+        detailsBtn.background = roundedBox(Color.TRANSPARENT, border, 8f * density, 1)
+        closeBtn.setTextColor(txt)
     }
 
     fun applyToneBackground(view: View, tone: Tone, dark: Boolean, radiusDp: Float = 12f, withBorder: Boolean = true) {

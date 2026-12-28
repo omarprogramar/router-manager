@@ -41,6 +41,12 @@ interface RouterAdapter {
     /** Summary of discovered Parent Control / URL Block pages & form (read-only diagnostics). */
     fun discoveredBlockingSummary(): String = ""
 
+    /** Full runtime audit table of every modem feature (supported vs unsupported + discovered path). */
+    fun featureAuditSummary(): String = ""
+
+    /** Whether a real backup-restore upload form was discovered on this modem. */
+    fun isRestoreSupported(): Boolean = capabilities.backupRestore
+
     /** Content blocking enforcement capabilities (ready for OpenWrt deep firewall later). */
     val blockingCapabilities: ContentBlockingCapabilities
         get() = ContentBlockingCapabilities(
