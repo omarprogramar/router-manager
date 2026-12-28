@@ -1,20 +1,31 @@
 package com.routermanager.core.adapters.dsl124
 
+import com.routermanager.core.api.ContentBlockingCapabilities
 import com.routermanager.core.api.RouterAdapter
 import com.routermanager.core.api.SafeChangeExecutor
 import com.routermanager.core.http.HttpResult
 import com.routermanager.core.http.LocalHttpClient
 import com.routermanager.core.model.AdapterResult
+import com.routermanager.core.model.AdminPasswordChange
 import com.routermanager.core.model.ClientLimitConfig
 import com.routermanager.core.model.ConnectedDevice
+import com.routermanager.core.model.ContentBlockRule
+import com.routermanager.core.model.DeviceSchedule
+import com.routermanager.core.model.DhcpConfig
+import com.routermanager.core.model.EnforcementLevel
+import com.routermanager.core.model.LanDnsConfig
 import com.routermanager.core.model.MacFilterPolicy
 import com.routermanager.core.model.MacFilterState
 import com.routermanager.core.model.ProbeResult
+import com.routermanager.core.model.QosConfig
 import com.routermanager.core.model.RouterCapabilities
 import com.routermanager.core.model.RouterCredentials
 import com.routermanager.core.model.RouterError
 import com.routermanager.core.model.RouterInfo
 import com.routermanager.core.model.SecurityAudit
+import com.routermanager.core.model.SecurityServicesConfig
+import com.routermanager.core.model.StaticDhcpLease
+import com.routermanager.core.model.WifiSettings
 
 /**
  * Isolated adapter for D-Link DSL-124 (firmware ME_1.00).
@@ -37,17 +48,36 @@ class DLinkDsl124Adapter(
     override val capabilities: RouterCapabilities = RouterCapabilities(
         connectedDevices = true,
         estimatedPacketActivity = true,
-        exactByteQuotas = false,    // DSL-124 exposes packet counters only, NOT per-device byte quotas
+        exactByteQuotas = false,        // DSL-124 exposes packet counters only, NOT per-device byte quotas
         clientLimit = true,
         macBlockAllow = true,
         backupRestore = true,
         securityAudit = true,
-        qosSpeedLimit = false,      // Pending live modem verification (Phase 1 excludes QoS promises)
-        schedules = false           // Planned for Phase 3
+        qosSpeedLimit = false,          // Numeric speed cap NOT confirmed on DSL-124 ME_1.00
+        schedules = true,               // Online Time Limit / Schedules (PROVISIONAL endpoints)
+        wifiSettings = true,            // Wireless Setup (PROVISIONAL endpoints)
+        adminPasswordChange = true,     // Maintenance -> Admin Password (PROVISIONAL)
+        securityServicesControl = true, // ACL Telnet/SNMP/UPnP/Remote Web (PROVISIONAL)
+        firewallControl = true,         // SPI / DoS Settings (PROVISIONAL)
+        dhcpSettings = true,            // Local Network -> DHCP Server (PROVISIONAL)
+        staticDhcpLeases = true,        // DHCP static IP reservation (PROVISIONAL)
+        qosPriority = true,             // Traffic priority queue (NOT numeric Mbps cap)
+        contentBlocking = true,         // Parent Control / URL Block (PROVISIONAL)
+        lanDnsFilter = true,            // LAN DHCP DNS family filter (no WAN/PPPoE touched!)
+        reboot = true                   // Maintenance -> Reboot (PROVISIONAL)
+    )
+
+    override val blockingCapabilities: ContentBlockingCapabilities = ContentBlockingCapabilities(
+        supportedLevels = setOf(EnforcementLevel.URL_AND_PARENT_CONTROL, EnforcementLevel.LAN_DNS_FILTER),
+        supportsPerDeviceTarget = true,
+        supportsSchedules = true,
+        supportsLanDnsOverride = true,
+        canBlockVpnAndDoh = false // Honest: VPN / DoH / DoT can bypass DSL-124; OpenWrt needed for deep firewall
     )
 
     private var baseUrl: String? = null
     private var currentGatewayIp: String = ""
+    private var currentUsername: String = "admin"
     private var lastLoginUsedDefaultPassword: Boolean = false
 
     override fun probe(gatewayIp: String): AdapterResult<ProbeResult> {
@@ -63,8 +93,7 @@ class DLinkDsl124Adapter(
             is HttpResult.Err -> AdapterResult.Failure(fallbackRes.error)
             is HttpResult.Ok -> {
                 val body = fallbackRes.response.bodyText
-                val isDsl124 = Dsl124HtmlParser.looksLikeDsl124(body)
-                if (isDsl124) {
+                if (Dsl124HtmlParser.looksLikeDsl124(body)) {
                     AdapterResult.Success(
                         ProbeResult(
                             reachable = true,
@@ -100,7 +129,6 @@ class DLinkDsl124Adapter(
         httpClient.clearSession()
         httpClient.setBasicAuth(credentials.username.trim(), credentials.password)
 
-        // Step 1: Try form-based login (PROVISIONAL path/fields for DSL-124 ME_1.00)
         val loginRes = httpClient.postForm(
             baseUrl = targetBase,
             path = Dsl124Endpoints.LOGIN_SUBMIT,
@@ -121,7 +149,6 @@ class DLinkDsl124Adapter(
             return AdapterResult.Failure(RouterError.WrongPassword())
         }
 
-        // Step 2: Verify authentication by reading device status page
         val statusRes = httpClient.get(targetBase, Dsl124Endpoints.STATUS_DEVICE)
         if (statusRes is HttpResult.Err) {
             httpClient.clearSession()
@@ -143,6 +170,7 @@ class DLinkDsl124Adapter(
 
         baseUrl = targetBase
         currentGatewayIp = gateway
+        currentUsername = credentials.username.trim()
         lastLoginUsedDefaultPassword = isKnownDefaultPassword(credentials.username, credentials.password)
 
         val info = Dsl124HtmlParser.parseDeviceInfo(statusHttp.bodyText, adapterId, gateway)
@@ -150,10 +178,7 @@ class DLinkDsl124Adapter(
     }
 
     override fun logout() {
-        val currentBase = baseUrl
-        if (currentBase != null) {
-            httpClient.get(currentBase, Dsl124Endpoints.LOGOUT)
-        }
+        baseUrl?.let { httpClient.get(it, Dsl124Endpoints.LOGOUT) }
         httpClient.clearSession()
         baseUrl = null
         currentGatewayIp = ""
@@ -176,7 +201,6 @@ class DLinkDsl124Adapter(
 
     override fun getConnectedDevices(): AdapterResult<List<ConnectedDevice>> {
         val targetBase = requireBaseUrl() ?: return AdapterResult.Failure(RouterError.SessionExpired())
-
         val wirelessHtml = when (val res = httpGetSafe(targetBase, Dsl124Endpoints.STATUS_WIRELESS_CLIENTS)) {
             is AdapterResult.Success -> res.data
             is AdapterResult.Failure -> return res
@@ -184,22 +208,15 @@ class DLinkDsl124Adapter(
         if (Dsl124HtmlParser.looksLikeLoginPage(wirelessHtml)) {
             return AdapterResult.Failure(RouterError.SessionExpired())
         }
-
-        val dhcpHtml = when (val res = httpGetSafe(targetBase, Dsl124Endpoints.STATUS_DHCP_CLIENTS)) {
-            is AdapterResult.Success -> res.data
-            is AdapterResult.Failure -> ""
-        }
-
+        val dhcpHtml = httpGetSafe(targetBase, Dsl124Endpoints.STATUS_DHCP_CLIENTS).getOrNull().orEmpty()
         val macFilter = getMacFilterState().getOrNull()
         val blocked = if (macFilter != null && macFilter.enabled && macFilter.policy == MacFilterPolicy.DENY_LIST) {
             macFilter.entries
         } else {
             emptySet()
         }
-
         val wirelessRows = Dsl124HtmlParser.parseWirelessClients(wirelessHtml)
         val dhcpRows = if (dhcpHtml.isNotBlank()) Dsl124HtmlParser.parseDhcpClients(dhcpHtml) else emptyList()
-
         return AdapterResult.Success(Dsl124HtmlParser.mergeDevices(wirelessRows, dhcpRows, blocked))
     }
 
@@ -208,59 +225,36 @@ class DLinkDsl124Adapter(
         return when (val res = httpGetSafe(targetBase, Dsl124Endpoints.WLAN_ADVANCED_PAGE)) {
             is AdapterResult.Failure -> res
             is AdapterResult.Success -> {
-                if (Dsl124HtmlParser.looksLikeLoginPage(res.data)) {
-                    AdapterResult.Failure(RouterError.SessionExpired())
-                } else {
-                    AdapterResult.Success(Dsl124HtmlParser.parseClientLimit(res.data))
-                }
+                if (Dsl124HtmlParser.looksLikeLoginPage(res.data)) AdapterResult.Failure(RouterError.SessionExpired())
+                else AdapterResult.Success(Dsl124HtmlParser.parseClientLimit(res.data))
             }
         }
     }
 
-    override fun setClientLimit(config: ClientLimitConfig): AdapterResult<Unit> {
-        val targetBase = requireBaseUrl() ?: return AdapterResult.Failure(RouterError.SessionExpired())
-        guardAllowedPath(Dsl124Endpoints.WLAN_ADVANCED_SUBMIT)
-
-        val form = mapOf(
-            "clientLimitEnable" to if (config.enabled) "1" else "0",
-            "maxClients" to config.maxClients.coerceIn(config.supportedMin, config.supportedMax).toString(),
-            "submit.htm?wladvanced.htm" to "Save Changes"
+    override fun setClientLimit(config: ClientLimitConfig): AdapterResult<Unit> =
+        postProtectedForm(
+            Dsl124Endpoints.WLAN_ADVANCED_SUBMIT,
+            mapOf(
+                "clientLimitEnable" to if (config.enabled) "1" else "0",
+                "maxClients" to config.maxClients.coerceIn(config.supportedMin, config.supportedMax).toString(),
+                "submit.htm?wladvanced.htm" to "Save Changes"
+            )
         )
-        return when (val res = httpClient.postForm(targetBase, Dsl124Endpoints.WLAN_ADVANCED_SUBMIT, form)) {
-            is HttpResult.Err -> AdapterResult.Failure(res.error)
-            is HttpResult.Ok -> {
-                if (res.response.code == 401 || res.response.code == 403 || Dsl124HtmlParser.looksLikeLoginPage(res.response.bodyText)) {
-                    AdapterResult.Failure(RouterError.SessionExpired())
-                } else if (res.response.code in 200..399) {
-                    AdapterResult.Success(Unit)
-                } else {
-                    AdapterResult.Failure(RouterError.Unexpected("HTTP ${res.response.code}"))
-                }
-            }
-        }
-    }
 
     override fun getMacFilterState(): AdapterResult<MacFilterState> {
         val targetBase = requireBaseUrl() ?: return AdapterResult.Failure(RouterError.SessionExpired())
         return when (val res = httpGetSafe(targetBase, Dsl124Endpoints.MAC_FILTER_PAGE)) {
             is AdapterResult.Failure -> res
             is AdapterResult.Success -> {
-                if (Dsl124HtmlParser.looksLikeLoginPage(res.data)) {
-                    AdapterResult.Failure(RouterError.SessionExpired())
-                } else {
-                    AdapterResult.Success(Dsl124HtmlParser.parseMacFilter(res.data))
-                }
+                if (Dsl124HtmlParser.looksLikeLoginPage(res.data)) AdapterResult.Failure(RouterError.SessionExpired())
+                else AdapterResult.Success(Dsl124HtmlParser.parseMacFilter(res.data))
             }
         }
     }
 
     override fun setDeviceBlocked(mac: String, blocked: Boolean): AdapterResult<Unit> {
-        val targetBase = requireBaseUrl() ?: return AdapterResult.Failure(RouterError.SessionExpired())
-        guardAllowedPath(Dsl124Endpoints.MAC_FILTER_SUBMIT)
-
         val normalizedMac = SafeChangeExecutor.normalizeMac(mac)
             ?: return AdapterResult.Failure(RouterError.InvalidInput("عنوان MAC غير صالح: $mac"))
-
         val form = if (blocked) {
             mapOf(
                 "enableMacFilter" to "1",
@@ -276,8 +270,322 @@ class DLinkDsl124Adapter(
                 "submit.htm?fw-macfilter.htm" to "Delete Selected"
             )
         }
+        return postProtectedForm(Dsl124Endpoints.MAC_FILTER_SUBMIT, form)
+    }
 
-        return when (val res = httpClient.postForm(targetBase, Dsl124Endpoints.MAC_FILTER_SUBMIT, form)) {
+    override fun downloadBackup(): AdapterResult<ByteArray> {
+        val targetBase = requireBaseUrl() ?: return AdapterResult.Failure(RouterError.SessionExpired())
+        guardAllowedPath(Dsl124Endpoints.BACKUP_SUBMIT)
+        return when (
+            val res = httpClient.postForm(
+                baseUrl = targetBase,
+                path = Dsl124Endpoints.BACKUP_SUBMIT,
+                form = mapOf(Dsl124Endpoints.BACKUP_FORM_KEY to Dsl124Endpoints.BACKUP_FORM_VALUE)
+            )
+        ) {
+            is HttpResult.Err -> AdapterResult.Failure(res.error)
+            is HttpResult.Ok -> {
+                val http = res.response
+                if (http.code == 401 || http.code == 403) AdapterResult.Failure(RouterError.SessionExpired())
+                else if (http.code !in 200..299 || http.bodyBytes.isEmpty()) AdapterResult.Failure(RouterError.BackupFailed("استجابة المودم غير صالحة (HTTP ${http.code})."))
+                else AdapterResult.Success(http.bodyBytes)
+            }
+        }
+    }
+
+    override fun restoreBackup(payload: ByteArray): AdapterResult<Unit> {
+        val targetBase = requireBaseUrl() ?: return AdapterResult.Failure(RouterError.SessionExpired())
+        guardAllowedPath(Dsl124Endpoints.RESTORE_SUBMIT)
+        if (payload.isEmpty()) return AdapterResult.Failure(RouterError.InvalidInput("ملف النسخة الاحتياطية فارغ."))
+        return when (
+            val res = httpClient.postMultipartFile(
+                baseUrl = targetBase,
+                path = Dsl124Endpoints.RESTORE_SUBMIT,
+                fieldName = "binary",
+                fileName = "dsl124-backup.bin",
+                fileBytes = payload,
+                extraFields = mapOf("submit.htm?restore.htm" to "Restore Settings")
+            )
+        ) {
+            is HttpResult.Err -> AdapterResult.Failure(res.error)
+            is HttpResult.Ok -> {
+                if (res.response.code == 401 || res.response.code == 403) AdapterResult.Failure(RouterError.SessionExpired())
+                else if (res.response.code in 200..399) AdapterResult.Success(Unit)
+                else AdapterResult.Failure(RouterError.Unexpected("HTTP ${res.response.code}"))
+            }
+        }
+    }
+
+    override fun getSecurityAudit(): AdapterResult<SecurityAudit> {
+        val targetBase = requireBaseUrl() ?: return AdapterResult.Failure(RouterError.SessionExpired())
+        return when (val res = httpGetSafe(targetBase, Dsl124Endpoints.ACL_SECURITY_PAGE)) {
+            is AdapterResult.Success -> AdapterResult.Success(
+                Dsl124HtmlParser.parseSecurityAudit(res.data, lastLoginUsedDefaultPassword)
+            )
+            is AdapterResult.Failure -> AdapterResult.Success(
+                SecurityAudit(usingDefaultPassword = lastLoginUsedDefaultPassword)
+            )
+        }
+    }
+
+    // --- Phase 2: Wi-Fi Settings ---
+    override fun getWifiSettings(): AdapterResult<WifiSettings> {
+        val targetBase = requireBaseUrl() ?: return AdapterResult.Failure(RouterError.SessionExpired())
+        val basicHtml = when (val res = httpGetSafe(targetBase, Dsl124Endpoints.WIFI_BASIC_PAGE)) {
+            is AdapterResult.Success -> res.data
+            is AdapterResult.Failure -> return res
+        }
+        if (Dsl124HtmlParser.looksLikeLoginPage(basicHtml)) return AdapterResult.Failure(RouterError.SessionExpired())
+        val secHtml = httpGetSafe(targetBase, Dsl124Endpoints.WIFI_SECURITY_PAGE).getOrNull().orEmpty()
+        return AdapterResult.Success(Dsl124Phase2Parser.parseWifiSettings(basicHtml, secHtml))
+    }
+
+    override fun setWifiSettings(settings: WifiSettings): AdapterResult<Unit> {
+        val basicRes = postProtectedForm(
+            Dsl124Endpoints.WIFI_SUBMIT,
+            mapOf(
+                "wlanEnabled" to if (settings.enabled) "1" else "0",
+                "ssid" to settings.ssid.trim(),
+                "chan" to settings.channel.toString(),
+                "hiddenSSID" to if (settings.hidden) "1" else "0",
+                "submit.htm?wlbasic.htm" to "Save Changes"
+            )
+        )
+        if (basicRes is AdapterResult.Failure) return basicRes
+        return postProtectedForm(
+            Dsl124Endpoints.WIFI_SUBMIT,
+            mapOf(
+                "pskValue" to settings.password,
+                "encryption" to settings.encryption,
+                "submit.htm?wlwpa.htm" to "Save Changes"
+            )
+        )
+    }
+
+    // --- Phase 2: Security Services / Firewall / Admin Password ---
+    override fun getSecurityServices(): AdapterResult<SecurityServicesConfig> {
+        val targetBase = requireBaseUrl() ?: return AdapterResult.Failure(RouterError.SessionExpired())
+        val aclHtml = when (val res = httpGetSafe(targetBase, Dsl124Endpoints.ACL_SECURITY_PAGE)) {
+            is AdapterResult.Success -> res.data
+            is AdapterResult.Failure -> return res
+        }
+        val dosHtml = httpGetSafe(targetBase, Dsl124Endpoints.FIREWALL_DOS_PAGE).getOrNull().orEmpty()
+        return AdapterResult.Success(Dsl124Phase2Parser.parseSecurityServices(aclHtml, dosHtml))
+    }
+
+    override fun setSecurityServices(config: SecurityServicesConfig): AdapterResult<Unit> {
+        val aclRes = postProtectedForm(
+            Dsl124Endpoints.ACL_SECURITY_SUBMIT,
+            mapOf(
+                "telnet_en" to if (config.telnetEnabled) "1" else "0",
+                "snmp_en" to if (config.snmpEnabled) "1" else "0",
+                "upnp_en" to if (config.upnpEnabled) "1" else "0",
+                "wan_http_en" to if (config.remoteWebEnabled) "1" else "0",
+                "submit.htm?acl.htm" to "Save Changes"
+            )
+        )
+        if (aclRes is AdapterResult.Failure) return aclRes
+        return postProtectedForm(
+            Dsl124Endpoints.ACL_SECURITY_SUBMIT,
+            mapOf(
+                "spi_en" to if (config.firewallSpiEnabled) "1" else "0",
+                "dos_en" to if (config.dosProtectionEnabled) "1" else "0",
+                "submit.htm?dos.htm" to "Save Changes"
+            )
+        )
+    }
+
+    override fun changeAdminPassword(change: AdminPasswordChange): AdapterResult<Unit> {
+        val res = postProtectedForm(
+            Dsl124Endpoints.ADMIN_PASSWORD_SUBMIT,
+            mapOf(
+                "username" to currentUsername,
+                "oldpass" to change.currentPassword,
+                "newpass" to change.newPassword,
+                "confpass" to change.newPassword,
+                "submit.htm?password.htm" to "Save Changes"
+            )
+        )
+        if (res is AdapterResult.Success) {
+            httpClient.setBasicAuth(currentUsername, change.newPassword)
+            lastLoginUsedDefaultPassword = isKnownDefaultPassword(currentUsername, change.newPassword)
+        }
+        return res
+    }
+
+    // --- Phase 2: LAN / DHCP / Static IP Reservations ---
+    override fun getDhcpConfig(): AdapterResult<DhcpConfig> {
+        val targetBase = requireBaseUrl() ?: return AdapterResult.Failure(RouterError.SessionExpired())
+        return when (val res = httpGetSafe(targetBase, Dsl124Endpoints.DHCP_PAGE)) {
+            is AdapterResult.Failure -> res
+            is AdapterResult.Success -> AdapterResult.Success(Dsl124Phase2Parser.parseDhcpConfig(res.data))
+        }
+    }
+
+    override fun setDhcpConfig(config: DhcpConfig): AdapterResult<Unit> =
+        postProtectedForm(
+            Dsl124Endpoints.DHCP_SUBMIT,
+            mapOf(
+                "enableDhcp" to if (config.enabled) "1" else "0",
+                "startIp" to config.startIp.trim(),
+                "endIp" to config.endIp.trim(),
+                "leaseTime" to config.leaseTimeMinutes.toString(),
+                "dns1" to config.dnsPrimary.trim(),
+                "dns2" to config.dnsSecondary.trim(),
+                "submit.htm?dhcpd.htm" to "Save Changes"
+            )
+        )
+
+    override fun getStaticDhcpLeases(): AdapterResult<List<StaticDhcpLease>> {
+        val targetBase = requireBaseUrl() ?: return AdapterResult.Failure(RouterError.SessionExpired())
+        return when (val res = httpGetSafe(targetBase, Dsl124Endpoints.DHCP_STATIC_PAGE)) {
+            is AdapterResult.Failure -> res
+            is AdapterResult.Success -> AdapterResult.Success(Dsl124Phase2Parser.parseStaticLeases(res.data))
+        }
+    }
+
+    override fun setStaticDhcpLease(lease: StaticDhcpLease): AdapterResult<Unit> =
+        postProtectedForm(
+            Dsl124Endpoints.DHCP_SUBMIT,
+            mapOf(
+                "action" to "add",
+                "mac" to lease.mac.uppercase(),
+                "ip" to lease.ip.trim(),
+                "label" to lease.label.trim(),
+                "submit.htm?dhcpd_static.htm" to "Add"
+            )
+        )
+
+    override fun deleteStaticDhcpLease(mac: String): AdapterResult<Unit> =
+        postProtectedForm(
+            Dsl124Endpoints.DHCP_SUBMIT,
+            mapOf(
+                "action" to "delete",
+                "mac" to mac.uppercase(),
+                "submit.htm?dhcpd_static.htm" to "Delete"
+            )
+        )
+
+    // --- Phase 2: Schedules / QoS Priority / Reboot ---
+    override fun getDeviceSchedules(): AdapterResult<List<DeviceSchedule>> {
+        val targetBase = requireBaseUrl() ?: return AdapterResult.Failure(RouterError.SessionExpired())
+        return when (val res = httpGetSafe(targetBase, Dsl124Endpoints.SCHEDULES_PAGE)) {
+            is AdapterResult.Failure -> res
+            is AdapterResult.Success -> AdapterResult.Success(Dsl124Phase2Parser.parseDeviceSchedules(res.data))
+        }
+    }
+
+    override fun saveDeviceSchedule(schedule: DeviceSchedule): AdapterResult<Unit> =
+        postProtectedForm(
+            Dsl124Endpoints.SCHEDULES_SUBMIT,
+            mapOf(
+                "action" to "save",
+                "id" to schedule.id,
+                "label" to schedule.label,
+                "targetMac" to schedule.targetMac,
+                "days" to schedule.days.sorted().joinToString(","),
+                "startTime" to schedule.startTime,
+                "endTime" to schedule.endTime,
+                "enabled" to if (schedule.enabled) "1" else "0",
+                "submit.htm?schedule.htm" to "Save"
+            )
+        )
+
+    override fun deleteDeviceSchedule(scheduleId: String): AdapterResult<Unit> =
+        postProtectedForm(
+            Dsl124Endpoints.SCHEDULES_SUBMIT,
+            mapOf(
+                "action" to "delete",
+                "id" to scheduleId,
+                "submit.htm?schedule.htm" to "Delete"
+            )
+        )
+
+    override fun getQosConfig(): AdapterResult<QosConfig> {
+        val targetBase = requireBaseUrl() ?: return AdapterResult.Failure(RouterError.SessionExpired())
+        return when (val res = httpGetSafe(targetBase, Dsl124Endpoints.QOS_PAGE)) {
+            is AdapterResult.Failure -> res
+            is AdapterResult.Success -> AdapterResult.Success(Dsl124Phase2Parser.parseQosConfig(res.data))
+        }
+    }
+
+    override fun setQosConfig(config: QosConfig): AdapterResult<Unit> {
+        val encodedRules = config.rules.joinToString(";") { "${it.id}|${it.targetMac}|${it.label}|${it.priority.wireValue}" }
+        return postProtectedForm(
+            Dsl124Endpoints.QOS_SUBMIT,
+            mapOf(
+                "qosEnable" to if (config.enabled) "1" else "0",
+                "rules" to encodedRules,
+                "submit.htm?qos.htm" to "Save Changes"
+            )
+        )
+    }
+
+    override fun reboot(): AdapterResult<Unit> =
+        postProtectedForm(
+            Dsl124Endpoints.REBOOT_SUBMIT,
+            mapOf("submit.htm?reboot.htm" to "Reboot")
+        )
+
+    // --- Phase 2: Content Blocking (Parent Control / URL Block / LAN DNS) ---
+    override fun getContentBlockRules(): AdapterResult<List<ContentBlockRule>> {
+        val targetBase = requireBaseUrl() ?: return AdapterResult.Failure(RouterError.SessionExpired())
+        return when (val res = httpGetSafe(targetBase, Dsl124Endpoints.URL_BLOCK_PAGE)) {
+            is AdapterResult.Failure -> res
+            is AdapterResult.Success -> AdapterResult.Success(Dsl124Phase2Parser.parseContentBlockRules(res.data))
+        }
+    }
+
+    override fun saveContentBlockRule(rule: ContentBlockRule, expandedDomains: List<String>): AdapterResult<Unit> =
+        postProtectedForm(
+            Dsl124Endpoints.URL_BLOCK_SUBMIT,
+            mapOf(
+                "action" to "save",
+                "id" to rule.id,
+                "label" to rule.label,
+                "targetMac" to rule.targetMac,
+                "categories" to rule.categories.joinToString(","),
+                "customDomains" to rule.customDomains.joinToString(","),
+                "domains" to expandedDomains.joinToString(","),
+                "scheduleStart" to rule.scheduleStart,
+                "scheduleEnd" to rule.scheduleEnd,
+                "enabled" to if (rule.enabled) "1" else "0",
+                "submit.htm?urlfilter.htm" to "Add"
+            )
+        )
+
+    override fun deleteContentBlockRule(ruleId: String): AdapterResult<Unit> =
+        postProtectedForm(
+            Dsl124Endpoints.URL_BLOCK_SUBMIT,
+            mapOf(
+                "action" to "delete",
+                "id" to ruleId,
+                "submit.htm?urlfilter.htm" to "Delete"
+            )
+        )
+
+    override fun getLanDnsConfig(): AdapterResult<LanDnsConfig> {
+        val targetBase = requireBaseUrl() ?: return AdapterResult.Failure(RouterError.SessionExpired())
+        return when (val res = httpGetSafe(targetBase, Dsl124Endpoints.DHCP_PAGE)) {
+            is AdapterResult.Failure -> res
+            is AdapterResult.Success -> AdapterResult.Success(Dsl124Phase2Parser.parseLanDnsConfig(res.data))
+        }
+    }
+
+    override fun setLanDnsConfig(config: LanDnsConfig): AdapterResult<Unit> {
+        val existing = getDhcpConfig().getOrNull() ?: DhcpConfig(true, "192.168.1.2", "192.168.1.254", 1440)
+        val updated = existing.copy(
+            dnsPrimary = if (config.enabled) config.primaryDns.trim() else "",
+            dnsSecondary = if (config.enabled) config.secondaryDns.trim() else ""
+        )
+        return setDhcpConfig(updated)
+    }
+
+    // --- Helpers ---
+    private fun postProtectedForm(path: String, form: Map<String, String>): AdapterResult<Unit> {
+        val targetBase = requireBaseUrl() ?: return AdapterResult.Failure(RouterError.SessionExpired())
+        guardAllowedPath(path)
+        return when (val res = httpClient.postForm(targetBase, path, form)) {
             is HttpResult.Err -> AdapterResult.Failure(res.error)
             is HttpResult.Ok -> {
                 if (res.response.code == 401 || res.response.code == 403 || Dsl124HtmlParser.looksLikeLoginPage(res.response.bodyText)) {
@@ -291,99 +599,24 @@ class DLinkDsl124Adapter(
         }
     }
 
-    override fun downloadBackup(): AdapterResult<ByteArray> {
-        val targetBase = requireBaseUrl() ?: return AdapterResult.Failure(RouterError.SessionExpired())
-        guardAllowedPath(Dsl124Endpoints.BACKUP_SUBMIT)
-
-        val res = httpClient.postForm(
-            baseUrl = targetBase,
-            path = Dsl124Endpoints.BACKUP_SUBMIT,
-            form = mapOf(Dsl124Endpoints.BACKUP_FORM_KEY to Dsl124Endpoints.BACKUP_FORM_VALUE)
-        )
-        return when (res) {
-            is HttpResult.Err -> AdapterResult.Failure(res.error)
-            is HttpResult.Ok -> {
-                val http = res.response
-                if (http.code == 401 || http.code == 403) {
-                    AdapterResult.Failure(RouterError.SessionExpired())
-                } else if (http.code !in 200..299 || http.bodyBytes.isEmpty()) {
-                    AdapterResult.Failure(RouterError.BackupFailed("استجابة المودم غير صالحة (HTTP ${http.code})."))
-                } else {
-                    AdapterResult.Success(http.bodyBytes)
-                }
-            }
-        }
-    }
-
-    override fun restoreBackup(payload: ByteArray): AdapterResult<Unit> {
-        val targetBase = requireBaseUrl() ?: return AdapterResult.Failure(RouterError.SessionExpired())
-        guardAllowedPath(Dsl124Endpoints.RESTORE_SUBMIT)
-
-        if (payload.isEmpty()) {
-            return AdapterResult.Failure(RouterError.InvalidInput("ملف النسخة الاحتياطية فارغ."))
-        }
-
-        val res = httpClient.postMultipartFile(
-            baseUrl = targetBase,
-            path = Dsl124Endpoints.RESTORE_SUBMIT,
-            fieldName = "binary",
-            fileName = "dsl124-backup.bin",
-            fileBytes = payload,
-            extraFields = mapOf("submit.htm?restore.htm" to "Restore Settings")
-        )
-        return when (res) {
-            is HttpResult.Err -> AdapterResult.Failure(res.error)
-            is HttpResult.Ok -> {
-                if (res.response.code == 401 || res.response.code == 403) {
-                    AdapterResult.Failure(RouterError.SessionExpired())
-                } else if (res.response.code in 200..399) {
-                    AdapterResult.Success(Unit)
-                } else {
-                    AdapterResult.Failure(RouterError.Unexpected("HTTP ${res.response.code}"))
-                }
-            }
-        }
-    }
-
-    override fun getSecurityAudit(): AdapterResult<SecurityAudit> {
-        val targetBase = requireBaseUrl() ?: return AdapterResult.Failure(RouterError.SessionExpired())
-        return when (val res = httpGetSafe(targetBase, Dsl124Endpoints.ACL_SECURITY_PAGE)) {
-            is AdapterResult.Success -> AdapterResult.Success(
-                Dsl124HtmlParser.parseSecurityAudit(res.data, lastLoginUsedDefaultPassword)
-            )
-            is AdapterResult.Failure -> {
-                // Even if ACL page differs/unavailable, still surface default-password warning honestly.
-                AdapterResult.Success(SecurityAudit(usingDefaultPassword = lastLoginUsedDefaultPassword))
-            }
-        }
-    }
-
     private fun httpGetSafe(targetBase: String, path: String): AdapterResult<String> {
         guardAllowedPath(path)
         return when (val res = httpClient.get(targetBase, path)) {
             is HttpResult.Err -> AdapterResult.Failure(res.error)
             is HttpResult.Ok -> {
                 val http = res.response
-                if (http.code == 401 || http.code == 403) {
-                    AdapterResult.Failure(RouterError.SessionExpired())
-                } else if (http.code in 200..299) {
-                    AdapterResult.Success(http.bodyText)
-                } else {
-                    AdapterResult.Failure(RouterError.Unexpected("HTTP ${http.code} عند قراءة $path"))
-                }
+                if (http.code == 401 || http.code == 403) AdapterResult.Failure(RouterError.SessionExpired())
+                else if (http.code in 200..299) AdapterResult.Success(http.bodyText)
+                else AdapterResult.Failure(RouterError.Unexpected("HTTP ${http.code} عند قراءة $path"))
             }
         }
     }
 
     private fun buildBaseUrl(gatewayIp: String): String {
         val cleaned = gatewayIp.trim().removePrefix("http://").removePrefix("https://").trimEnd('/')
-        return if (cleaned.contains(":")) {
-            "http://$cleaned"
-        } else if (defaultPort == 80) {
-            "http://$cleaned"
-        } else {
-            "http://$cleaned:$defaultPort"
-        }
+        return if (cleaned.contains(":")) "http://$cleaned"
+        else if (defaultPort == 80) "http://$cleaned"
+        else "http://$cleaned:$defaultPort"
     }
 
     private fun requireBaseUrl(): String? = baseUrl
