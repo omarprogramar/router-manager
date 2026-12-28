@@ -12,8 +12,8 @@ android {
         applicationId = "com.routermanager.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.2.1-fix-backup"
+        versionCode = 4
+        versionName = "0.2.2-fix-blocking-darkmode"
 
         resourceConfigurations += listOf("ar")
     }

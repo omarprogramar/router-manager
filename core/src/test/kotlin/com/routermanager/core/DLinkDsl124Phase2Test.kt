@@ -176,6 +176,10 @@ class DLinkDsl124Phase2Test {
                 fixture("qos.htm").replace("__EN__", if (qosEnabled) "checked" else "").replace("__ROWS__", rows)
             )
         }
+        server.createContext("/menu.htm") { ex ->
+            if (!isAuthed(ex)) return@createContext sendText(ex, 401, "Unauthorized")
+            sendText(ex, 200, "<html><body><a href=\"/urlfilter.htm\">URL Block</a></body></html>")
+        }
         server.createContext("/urlfilter.htm") { ex ->
             if (!isAuthed(ex)) return@createContext sendText(ex, 401, "Unauthorized")
             val rows = blockRules.values.joinToString("\n") {
@@ -206,7 +210,8 @@ class DLinkDsl124Phase2Test {
             when {
                 p.containsKey("submit.htm?saveconf.htm") -> {
                     callLog.add("POST /backup")
-                    val bytes = "FAKE-P2-BACKUP".toByteArray(StandardCharsets.UTF_8)
+                    val bytes = fixture("config_backup_ok.xml").toByteArray(StandardCharsets.UTF_8)
+                    ex.responseHeaders.add("Content-Type", "application/octet-stream;")
                     ex.sendResponseHeaders(200, bytes.size.toLong())
                     ex.responseBody.use { it.write(bytes) }
                 }

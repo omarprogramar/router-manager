@@ -2,6 +2,13 @@
 <html>
 <head><title>URL Block & Parent Control</title></head>
 <body>
+  <form method="POST" action="/submit.htm">
+    <input type="hidden" name="action" value="save">
+    <input type="text" name="customDomains" value="">
+    <input type="text" name="categories" value="">
+    <input type="text" name="targetMac" value="ALL">
+    <input type="submit" name="submit.htm?urlfilter.htm" value="Add">
+  </form>
   <table>
     <tr><th>ID</th><th>Label</th><th>Target</th><th>Categories</th><th>Custom Domains</th><th>Schedule</th></tr>
     __ROWS__

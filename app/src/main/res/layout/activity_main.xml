@@ -58,6 +58,7 @@
             android:paddingTop="5dp"
             android:paddingEnd="9dp"
             android:paddingBottom="5dp"
+            android:tag="header_pill"
             android:text="● مباشر"
             android:textColor="#5EEAD4"
             android:textSize="11sp"
@@ -72,6 +73,7 @@
             android:background="@drawable/bg_pill"
             android:backgroundTint="#115E59"
             android:gravity="center"
+            android:tag="header_pill"
             android:text="🌙"
             android:textSize="15sp" />
 
@@ -85,6 +87,7 @@
             android:paddingTop="6dp"
             android:paddingEnd="10dp"
             android:paddingBottom="6dp"
+            android:tag="header_pill"
             android:text="@string/btn_disconnect"
             android:textColor="@color/text_on_primary"
             android:textSize="12sp"
@@ -102,6 +105,7 @@
         android:layout_marginEnd="14dp"
         android:background="@drawable/bg_banner_ok"
         android:padding="11dp"
+        android:tag="banner_ok"
         android:textColor="@color/ok_text"
         android:textSize="13sp"
         android:textStyle="bold"
@@ -201,6 +205,7 @@
         android:gravity="center"
         android:orientation="horizontal"
         android:padding="10dp"
+        android:tag="loading_bg"
         android:visibility="gone">
 
         <ProgressBar
@@ -213,8 +218,9 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="10dp"
+            android:tag="t_primary"
             android:text="جارٍ الاتصال بالمودم..."
-            android:textColor="#0F172A"
+            android:textColor="@color/text_primary"
             android:textSize="13sp" />
     </LinearLayout>
 

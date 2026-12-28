@@ -81,6 +81,10 @@ class DLinkDsl124Adapter(
     private var currentGatewayIp: String = ""
     private var currentUsername: String = "admin"
     private var lastLoginUsedDefaultPassword: Boolean = false
+    private var cachedBlockingDiscovery: Dsl124MenuDiscovery.DiscoveryResult? = null
+
+    override fun discoveredBlockingSummary(): String =
+        cachedBlockingDiscovery?.diagnosticSummary().orEmpty()
 
     override fun probe(gatewayIp: String): AdapterResult<ProbeResult> {
         val targetBase = buildBaseUrl(gatewayIp)
@@ -185,6 +189,7 @@ class DLinkDsl124Adapter(
         baseUrl = null
         currentGatewayIp = ""
         lastLoginUsedDefaultPassword = false
+        cachedBlockingDiscovery = null
     }
 
     override fun getRouterInfo(): AdapterResult<RouterInfo> {
@@ -342,7 +347,8 @@ class DLinkDsl124Adapter(
             path = path,
             rawFormBody = rawBody,
             refererPath = refererPath,
-            preferRawSocket = true
+            preferRawSocket = true,
+            allowRetry = true
         )
         if (res is HttpResult.Err) {
             return AdapterResult.Failure(res.error)
@@ -377,16 +383,28 @@ class DLinkDsl124Adapter(
             httpClient.recordDiagnosticNote("VALIDATE", path, "rejected login HTML page")
             return AdapterResult.Failure(RouterError.SessionExpired())
         }
-        if (headText.contains("<!doctype") || headText.contains("<html") || headText.contains("<form")) {
+        if (headText.contains("<!doctype") || headText.contains("<html") || headText.contains("<form") ||
+            headText.contains("<head") || headText.contains("<body")
+        ) {
             httpClient.recordDiagnosticNote("VALIDATE", path, "rejected HTML response (${bytes.size}B)")
             return AdapterResult.Failure(RouterError.BackupFailed("أعاد المودم صفحة ويب بدل ملف النسخة الاحتياطية."))
         }
 
-        // Exact DSL-124 ME_1.00 XML backup completeness check: <Config_Information_File_...>...</Config_Information_File_...>
+        // Exact DSL-124 ME_1.00 XML backup completeness check:
+        // must have opening tag, closing tag, AND at least one real config entry (<V N="...">).
         if (headText.contains("<config_information_file")) {
             if (!tailText.contains("</config_information_file")) {
                 httpClient.recordDiagnosticNote("VALIDATE", path, "rejected truncated Config_Information_File (${bytes.size}B)")
                 return AdapterResult.Failure(RouterError.TruncatedResponse("وصل ملف النسخة الاحتياطية ناقصًا قبل نهاية الملف. أعد المحاولة."))
+            }
+            val fullPreview = if (bytes.size <= 64 * 1024) {
+                String(bytes, Charsets.ISO_8859_1)
+            } else {
+                String(bytes, 0, 64 * 1024, Charsets.ISO_8859_1)
+            }
+            if (!CONFIG_ENTRY_REGEX.containsMatchIn(fullPreview)) {
+                httpClient.recordDiagnosticNote("VALIDATE", path, "rejected empty Config_Information_File without entries (${bytes.size}B)")
+                return AdapterResult.Failure(RouterError.BackupFailed("ملف النسخة الاحتياطية المستلم لا يحتوي على إعدادات المودم."))
             }
             httpClient.recordDiagnosticNote("VALIDATE", path, "valid complete Config_Information_File (${bytes.size}B)")
             return AdapterResult.Success(bytes)
@@ -399,13 +417,14 @@ class DLinkDsl124Adapter(
 
         val ct = http.headerFirst("Content-Type").orEmpty().lowercase()
         val disp = http.headerFirst("Content-Disposition").orEmpty().lowercase()
-        val looksBinaryOrAttachment = ct.contains("octet-stream") || disp.contains("attachment") || bytes.size >= 10
-        if (!looksBinaryOrAttachment) {
-            httpClient.recordDiagnosticNote("VALIDATE", path, "rejected suspicious tiny payload (${bytes.size}B)")
-            return AdapterResult.Failure(RouterError.BackupFailed("حجم النسخة الاحتياطية المستلمة صغير جدًا وغير صالح."))
+        val isRealAttachment = (ct.contains("octet-stream") || disp.contains("attachment")) &&
+            bytes.size >= MIN_NON_XML_BACKUP_BYTES
+        if (!isRealAttachment) {
+            httpClient.recordDiagnosticNote("VALIDATE", path, "rejected invalid non-config payload (${bytes.size}B, CT=$ct)")
+            return AdapterResult.Failure(RouterError.BackupFailed("الملف المستلم لا يبدو كملف إعدادات مودم حقيقي (الحجم أو النوع غير مطابق)."))
         }
 
-        httpClient.recordDiagnosticNote("VALIDATE", path, "accepted backup payload (${bytes.size}B)")
+        httpClient.recordDiagnosticNote("VALIDATE", path, "accepted binary attachment backup (${bytes.size}B)")
         return AdapterResult.Success(bytes)
     }
 
@@ -677,42 +696,98 @@ class DLinkDsl124Adapter(
             mapOf("submit.htm?reboot.htm" to "Reboot")
         )
 
-    // --- Phase 2: Content Blocking (Parent Control / URL Block / LAN DNS) ---
+    // --- Phase 2 / Field Fix: Content Blocking via Real Menu & Form Discovery ---
+    /**
+     * Read-only scan of the modem's navigation menu to find the real Parent Control / URL Block
+     * page and form on DSL-124 ME_1.00. Never guesses paths or sends blind writes.
+     */
+    fun discoverBlockingForm(forceRefresh: Boolean = false): AdapterResult<Dsl124MenuDiscovery.DiscoveryResult> {
+        val targetBase = requireBaseUrl() ?: return AdapterResult.Failure(RouterError.SessionExpired())
+        if (!forceRefresh) {
+            cachedBlockingDiscovery?.let { return AdapterResult.Success(it) }
+        }
+        val discovered = Dsl124MenuDiscovery.discoverBlockingPageAndForm(httpClient, targetBase, ::isPathAllowed)
+        cachedBlockingDiscovery = discovered
+        if (discovered.sessionExpired) {
+            return AdapterResult.Failure(RouterError.SessionExpired())
+        }
+        return AdapterResult.Success(discovered)
+    }
+
     override fun getContentBlockRules(): AdapterResult<List<ContentBlockRule>> {
         val targetBase = requireBaseUrl() ?: return AdapterResult.Failure(RouterError.SessionExpired())
-        return when (val res = httpGetSafe(targetBase, Dsl124Endpoints.URL_BLOCK_PAGE)) {
+        val discovery = when (val d = discoverBlockingForm(forceRefresh = false)) {
+            is AdapterResult.Failure -> return d
+            is AdapterResult.Success -> d.data
+        }
+        val form = discovery.blockingForm
+            ?: return AdapterResult.Failure(
+                RouterError.UnsupportedFeature(
+                    "صفحة حظر المواقع / Parent Control في قائمة المودم (${discovery.diagnosticSummary()}). افتح شاشة التشخيص وانسخ التقرير لعمور."
+                )
+            )
+        return when (val res = httpGetSafe(targetBase, form.pagePath)) {
             is AdapterResult.Failure -> res
-            is AdapterResult.Success -> AdapterResult.Success(Dsl124Phase2Parser.parseContentBlockRules(res.data))
+            is AdapterResult.Success -> {
+                if (Dsl124HtmlParser.looksLikeLoginPage(res.data)) {
+                    AdapterResult.Failure(RouterError.SessionExpired())
+                } else {
+                    AdapterResult.Success(Dsl124MenuDiscovery.parseRulesFromBlockingPage(res.data))
+                }
+            }
         }
     }
 
-    override fun saveContentBlockRule(rule: ContentBlockRule, expandedDomains: List<String>): AdapterResult<Unit> =
-        postProtectedForm(
-            Dsl124Endpoints.URL_BLOCK_SUBMIT,
-            mapOf(
-                "action" to "save",
-                "id" to rule.id,
-                "label" to rule.label,
-                "targetMac" to rule.targetMac,
-                "categories" to rule.categories.joinToString(","),
-                "customDomains" to rule.customDomains.joinToString(","),
-                "domains" to expandedDomains.joinToString(","),
-                "scheduleStart" to rule.scheduleStart,
-                "scheduleEnd" to rule.scheduleEnd,
-                "enabled" to if (rule.enabled) "1" else "0",
-                "submit.htm?urlfilter.htm" to "Add"
+    override fun saveContentBlockRule(rule: ContentBlockRule, expandedDomains: List<String>): AdapterResult<Unit> {
+        val targetBase = requireBaseUrl() ?: return AdapterResult.Failure(RouterError.SessionExpired())
+        val discovery = when (val d = discoverBlockingForm(forceRefresh = false)) {
+            is AdapterResult.Failure -> return d
+            is AdapterResult.Success -> d.data
+        }
+        val form = discovery.blockingForm
+            ?: return AdapterResult.Failure(
+                RouterError.UnsupportedFeature(
+                    "صفحة حظر المواقع / Parent Control في قائمة المودم (${discovery.diagnosticSummary()}). افتح شاشة التشخيص وانسخ التقرير لعمور."
+                )
             )
-        )
+        guardAllowedPath(form.actionPath)
 
-    override fun deleteContentBlockRule(ruleId: String): AdapterResult<Unit> =
-        postProtectedForm(
-            Dsl124Endpoints.URL_BLOCK_SUBMIT,
-            mapOf(
-                "action" to "delete",
-                "id" to ruleId,
-                "submit.htm?urlfilter.htm" to "Delete"
+        if (form.kind == Dsl124MenuDiscovery.BlockingFormKind.STRUCTURED_RULE) {
+            val rawBody = Dsl124MenuDiscovery.buildRawAddFormBody(form, rule, "", expandedDomains)
+            return postRawMutatingOnce(targetBase, form.actionPath, rawBody, form.pagePath)
+        }
+
+        // Real DSL-124 URL Block / Parent Control form: submit each domain once using exact discovered fields.
+        val batch = Dsl124MenuDiscovery.safeDomainBatch(expandedDomains)
+        if (batch.isEmpty()) {
+            return AdapterResult.Failure(RouterError.InvalidInput("لا توجد نطاقات صالحة للإرسال."))
+        }
+        for (domain in batch) {
+            val rawBody = Dsl124MenuDiscovery.buildRawAddFormBody(form, rule, domain, batch)
+            val res = postRawMutatingOnce(targetBase, form.actionPath, rawBody, form.pagePath)
+            if (res is AdapterResult.Failure) {
+                return res
+            }
+        }
+        return AdapterResult.Success(Unit)
+    }
+
+    override fun deleteContentBlockRule(ruleId: String): AdapterResult<Unit> {
+        val targetBase = requireBaseUrl() ?: return AdapterResult.Failure(RouterError.SessionExpired())
+        val discovery = when (val d = discoverBlockingForm(forceRefresh = false)) {
+            is AdapterResult.Failure -> return d
+            is AdapterResult.Success -> d.data
+        }
+        val form = discovery.blockingForm
+            ?: return AdapterResult.Failure(
+                RouterError.UnsupportedFeature(
+                    "صفحة حظر المواقع / Parent Control في قائمة المودم (${discovery.diagnosticSummary()}). افتح شاشة التشخيص وانسخ التقرير لعمور."
+                )
             )
-        )
+        guardAllowedPath(form.actionPath)
+        val rawBody = Dsl124MenuDiscovery.buildRawDeleteFormBody(form, ruleId)
+        return postRawMutatingOnce(targetBase, form.actionPath, rawBody, form.pagePath)
+    }
 
     override fun getLanDnsConfig(): AdapterResult<LanDnsConfig> {
         val targetBase = requireBaseUrl() ?: return AdapterResult.Failure(RouterError.SessionExpired())
@@ -732,10 +807,23 @@ class DLinkDsl124Adapter(
     }
 
     // --- Helpers ---
-    private fun postProtectedForm(path: String, form: Map<String, String>): AdapterResult<Unit> {
-        val targetBase = requireBaseUrl() ?: return AdapterResult.Failure(RouterError.SessionExpired())
-        guardAllowedPath(path)
-        return when (val res = httpClient.postForm(targetBase, path, form)) {
+    private fun postRawMutatingOnce(
+        targetBase: String,
+        actionPath: String,
+        rawFormBody: String,
+        refererPath: String
+    ): AdapterResult<Unit> {
+        guardAllowedPath(actionPath)
+        return when (
+            val res = httpClient.postRawForm(
+                baseUrl = targetBase,
+                path = actionPath,
+                rawFormBody = rawFormBody,
+                refererPath = refererPath,
+                preferRawSocket = true,
+                allowRetry = false
+            )
+        ) {
             is HttpResult.Err -> AdapterResult.Failure(res.error)
             is HttpResult.Ok -> {
                 if (res.response.code == 401 || res.response.code == 403 || Dsl124HtmlParser.looksLikeLoginPage(res.response.bodyText)) {
@@ -743,7 +831,25 @@ class DLinkDsl124Adapter(
                 } else if (res.response.code in 200..399) {
                     AdapterResult.Success(Unit)
                 } else {
-                    AdapterResult.Failure(RouterError.Unexpected("HTTP ${res.response.code}"))
+                    AdapterResult.Failure(RouterError.Unexpected("رفض المودم الطلب (رمز HTTP ${res.response.code}). افتح شاشة التشخيص لنسخ التقرير."))
+                }
+            }
+        }
+    }
+
+    private fun postProtectedForm(path: String, form: Map<String, String>): AdapterResult<Unit> {
+        val targetBase = requireBaseUrl() ?: return AdapterResult.Failure(RouterError.SessionExpired())
+        guardAllowedPath(path)
+        // Strict single attempt: mutating POST commands NEVER auto-retry.
+        return when (val res = httpClient.postForm(targetBase, path, form, allowRetry = false)) {
+            is HttpResult.Err -> AdapterResult.Failure(res.error)
+            is HttpResult.Ok -> {
+                if (res.response.code == 401 || res.response.code == 403 || Dsl124HtmlParser.looksLikeLoginPage(res.response.bodyText)) {
+                    AdapterResult.Failure(RouterError.SessionExpired())
+                } else if (res.response.code in 200..399) {
+                    AdapterResult.Success(Unit)
+                } else {
+                    AdapterResult.Failure(RouterError.Unexpected("رفض المودم الطلب (رمز HTTP ${res.response.code}). افتح شاشة التشخيص لنسخ التقرير."))
                 }
             }
         }
@@ -781,6 +887,8 @@ class DLinkDsl124Adapter(
     }
 
     companion object {
+        private const val MIN_NON_XML_BACKUP_BYTES = 256
+        private val CONFIG_ENTRY_REGEX = Regex("(?i)<v\\s+n\\s*=")
         private val DEFAULT_PASSWORDS = setOf("", "admin", "password", "1234", "123456", "dlink", "user")
 
         internal fun isKnownDefaultPassword(username: String, password: String): Boolean {

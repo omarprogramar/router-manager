@@ -55,7 +55,8 @@ class HttpDiagnosticsLog(
         androidVersion: String,
         gatewayIp: String,
         adapterId: String,
-        lastBackupSummary: String = ""
+        lastBackupSummary: String = "",
+        discoveredSummary: String = ""
     ): String {
         val fmt = SimpleDateFormat("HH:mm:ss", Locale.US)
         val snapshot = list()
@@ -65,6 +66,9 @@ class HttpDiagnosticsLog(
             appendLine("المودم: $gatewayIp | المحول: $adapterId")
             if (lastBackupSummary.isNotBlank()) {
                 appendLine("آخر نسخة احتياطية: $lastBackupSummary")
+            }
+            if (discoveredSummary.isNotBlank()) {
+                appendLine("اكتشاف الحظر/القائمة: $discoveredSummary")
             }
             appendLine("عدد الطلبات المسجلة: ${snapshot.size}")
             appendLine("------------------------------------------------")

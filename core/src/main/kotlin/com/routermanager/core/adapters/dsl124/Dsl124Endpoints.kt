@@ -77,7 +77,9 @@ object Dsl124Endpoints {
     const val QOS_PAGE = "/qos.htm"
     const val QOS_SUBMIT = "/submit.htm"
 
-    // Advanced -> Parent Control / URL Block (PROVISIONAL)
+    // Advanced -> Parent Control / URL Block
+    // FIELD REPORT (DSL-124 ME_1.00): GET /urlfilter.htm returned 404 and POST /submit.htm closed the socket.
+    // DLinkDsl124Adapter now discovers real pages/forms via Dsl124MenuDiscovery instead of calling these directly.
     const val URL_BLOCK_PAGE = "/urlfilter.htm"
     const val URL_BLOCK_SUBMIT = "/submit.htm"
 

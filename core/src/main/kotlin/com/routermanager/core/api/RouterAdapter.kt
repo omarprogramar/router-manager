@@ -38,6 +38,9 @@ interface RouterAdapter {
     /** Privacy-safe recent HTTP request log for field diagnostics (no passwords/cookies). */
     fun diagnosticsLog(): com.routermanager.core.http.HttpDiagnosticsLog? = null
 
+    /** Summary of discovered Parent Control / URL Block pages & form (read-only diagnostics). */
+    fun discoveredBlockingSummary(): String = ""
+
     /** Content blocking enforcement capabilities (ready for OpenWrt deep firewall later). */
     val blockingCapabilities: ContentBlockingCapabilities
         get() = ContentBlockingCapabilities(

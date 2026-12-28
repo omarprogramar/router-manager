@@ -41,7 +41,16 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
+                android:tag="btn_primary"
                 android:text="📋 نسخ تقرير التشخيص" />
+
+            <Button
+                android:id="@+id/btn_diag_discover_blocking"
+                style="@style/SecondaryButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="🔎 فحص قائمة المودم لصفحة الحظر (قراءة فقط)" />
 
             <LinearLayout
                 android:layout_width="match_parent"

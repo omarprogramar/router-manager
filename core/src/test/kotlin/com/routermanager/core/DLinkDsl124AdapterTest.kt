@@ -151,8 +151,14 @@ class DLinkDsl124AdapterTest {
                         sendText(ex, 500, "Backup Error")
                         return@createContext
                     }
-                    val payload = "FAKE-DSL124-CONFIG;limit=$clientLimitEnabled:$clientLimitMax;blocked=${blockedMacs.joinToString(",")}"
-                        .toByteArray(StandardCharsets.UTF_8)
+                    val payload = buildString {
+                        appendLine("<Config_Information_File_8671>")
+                        appendLine("<V N=\"CLIENT_LIMIT_ENABLE\" V=\"$clientLimitEnabled\"/>")
+                        appendLine("<V N=\"CLIENT_LIMIT_MAX\" V=\"$clientLimitMax\"/>")
+                        appendLine("<V N=\"BLOCKED_MACS\" V=\"${blockedMacs.joinToString(",")}\"/>")
+                        appendLine("</Config_Information_File_8671>")
+                    }.toByteArray(StandardCharsets.UTF_8)
+                    ex.responseHeaders.add("Content-Type", "application/octet-stream;")
                     ex.sendResponseHeaders(200, payload.size.toLong())
                     ex.responseBody.use { it.write(payload) }
                 }
@@ -193,7 +199,7 @@ class DLinkDsl124AdapterTest {
                 return@createContext
             }
             val body = readBody(ex)
-            assertTrue(body.contains("FAKE-DSL124-CONFIG"))
+            assertTrue(body.contains("Config_Information_File_8671"))
             sendText(ex, 200, "<html><body>Restored</body></html>")
         }
 
