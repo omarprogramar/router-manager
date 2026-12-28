@@ -120,6 +120,7 @@
         <include layout="@layout/screen_network" />
         <include layout="@layout/screen_blocking" />
         <include layout="@layout/screen_security" />
+        <include layout="@layout/screen_diagnostics" />
     </FrameLayout>
 
     <!-- 5-Tab Bottom Navigation Bar -->

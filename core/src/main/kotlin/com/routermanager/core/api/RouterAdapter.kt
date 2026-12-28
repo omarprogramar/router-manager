@@ -35,6 +35,9 @@ interface RouterAdapter {
     val supportedModels: List<String>
     val capabilities: RouterCapabilities
 
+    /** Privacy-safe recent HTTP request log for field diagnostics (no passwords/cookies). */
+    fun diagnosticsLog(): com.routermanager.core.http.HttpDiagnosticsLog? = null
+
     /** Content blocking enforcement capabilities (ready for OpenWrt deep firewall later). */
     val blockingCapabilities: ContentBlockingCapabilities
         get() = ContentBlockingCapabilities(

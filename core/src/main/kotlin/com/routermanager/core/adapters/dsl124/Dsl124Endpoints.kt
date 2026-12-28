@@ -40,9 +40,21 @@ object Dsl124Endpoints {
     const val MAC_FILTER_SUBMIT = "/submit.htm"
 
     // Maintenance -> Backup / Restore / Reboot / Admin Password
+    // Documented DSL-124 ME_1.00 (Server: Virtual Web 0.9, EDB-51129 / CVE-2023-53974):
+    //   POST /form2saveConf.cgi  body: submit.htm?saveconf.htm=Back+Settings
+    //   Response: Content-Type: application/octet-stream;  Content-Disposition: attachment;filename="config.img"
+    //   Body: <Config_Information_File_8671>...</Config_Information_File_8671>
+    const val BACKUP_PAGE = "/saveconf.htm"
+    const val BACKUP_PRIMARY_CGI = "/form2saveConf.cgi"
     const val BACKUP_SUBMIT = "/submit.htm"
     const val BACKUP_FORM_KEY = "submit.htm?saveconf.htm"
     const val BACKUP_FORM_VALUE = "Back Settings"
+    const val BACKUP_RAW_BODY = "submit.htm?saveconf.htm=Back+Settings"
+    val BACKUP_CANDIDATES = listOf(
+        "/form2saveConf.cgi",
+        "/submit.htm",
+        "/form2saveconf.cgi"
+    )
     const val RESTORE_SUBMIT = "/restore.htm"
     const val REBOOT_SUBMIT = "/reboot.htm"           // PROVISIONAL
     const val ADMIN_PASSWORD_SUBMIT = "/password.htm" // PROVISIONAL
