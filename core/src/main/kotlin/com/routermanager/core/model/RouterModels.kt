@@ -13,7 +13,17 @@ data class RouterCapabilities(
     val backupRestore: Boolean,
     val securityAudit: Boolean,
     val qosSpeedLimit: Boolean,
-    val schedules: Boolean
+    val schedules: Boolean,
+    val wifiSettings: Boolean = false,
+    val adminPasswordChange: Boolean = false,
+    val securityServicesControl: Boolean = false,
+    val firewallControl: Boolean = false,
+    val dhcpSettings: Boolean = false,
+    val staticDhcpLeases: Boolean = false,
+    val qosPriority: Boolean = false,
+    val contentBlocking: Boolean = false,
+    val lanDnsFilter: Boolean = false,
+    val reboot: Boolean = false
 )
 
 /**

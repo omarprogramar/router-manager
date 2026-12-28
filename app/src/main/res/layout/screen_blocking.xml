@@ -1,0 +1,264 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/screen_blocking"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:visibility="gone">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="14dp">
+
+        <!-- Honest VPN Bypass Disclosure Banner -->
+        <TextView
+            android:id="@+id/tv_blocking_vpn_warning"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_banner_warn"
+            android:lineSpacingExtra="3dp"
+            android:padding="12dp"
+            android:textColor="@color/warn_text"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+
+        <!-- Rule Builder Card -->
+        <LinearLayout
+            style="@style/Card"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:orientation="vertical"
+            android:tag="card">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:tag="t_primary"
+                android:text="🚫 إنشاء قاعدة حظر جديدة"
+                android:textSize="16sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:tag="t_secondary"
+                android:text="النطاق المستهدف"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/btn_block_pick_target"
+                style="@style/SecondaryButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="الشبكة كلها (ALL)" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:tag="t_secondary"
+                android:text="الفئات الجاهزة"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <CheckBox
+                android:id="@+id/cb_cat_short_video"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="مقاطع قصيرة (YouTube Shorts / TikTok / Reels)"
+                android:textSize="13sp" />
+
+            <CheckBox
+                android:id="@+id/cb_cat_social"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="تواصل اجتماعي (Facebook / Instagram / X / Snapchat)"
+                android:textSize="13sp" />
+
+            <CheckBox
+                android:id="@+id/cb_cat_games"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="ألعاب إلكترونية (PUBG / Free Fire / Roblox / Steam)"
+                android:textSize="13sp" />
+
+            <CheckBox
+                android:id="@+id/cb_cat_adult"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="محتوى إباحي (نطاقات شائعة + يُنصح بتفعيل DNS العائلي)"
+                android:textSize="13sp" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:tag="t_secondary"
+                android:text="مواقع مخصصة (افصل بفاصلة أو سطر جديد)"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <EditText
+                android:id="@+id/et_block_custom_domains"
+                style="@style/InputField"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:hint="example.com, site.net"
+                android:tag="input"
+                android:textDirection="ltr" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:tag="t_secondary"
+                android:text="جدول وقت اختياري (اتركه فارغًا للحظر الدائم)"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:orientation="horizontal">
+
+                <EditText
+                    android:id="@+id/et_block_start"
+                    style="@style/InputField"
+                    android:layout_width="0dp"
+                    android:layout_height="44dp"
+                    android:layout_marginEnd="6dp"
+                    android:layout_weight="1"
+                    android:hint="البداية 18:00"
+                    android:tag="input"
+                    android:textDirection="ltr" />
+
+                <EditText
+                    android:id="@+id/et_block_end"
+                    style="@style/InputField"
+                    android:layout_width="0dp"
+                    android:layout_height="44dp"
+                    android:layout_marginStart="6dp"
+                    android:layout_weight="1"
+                    android:hint="النهاية 23:00"
+                    android:tag="input"
+                    android:textDirection="ltr" />
+            </LinearLayout>
+
+            <Button
+                android:id="@+id/btn_block_apply"
+                style="@style/PrimaryButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:text="تطبيق قاعدة الحظر" />
+        </LinearLayout>
+
+        <!-- Active Blocking Rules -->
+        <LinearLayout
+            style="@style/Card"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:orientation="vertical"
+            android:tag="card">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:tag="t_primary"
+                android:text="القواعد النشطة على المودم"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+
+            <LinearLayout
+                android:id="@+id/blocking_rules_container"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:orientation="vertical" />
+        </LinearLayout>
+
+        <!-- LAN Family DNS Filter Card -->
+        <LinearLayout
+            style="@style/Card"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:orientation="vertical"
+            android:tag="card">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:tag="t_primary"
+                android:text="🛡️ مرشّح DNS العائلي (للشبكة المحلية فقط)"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tv_lan_dns_status"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:tag="t_secondary"
+                android:text="الحالة الحالية: تلقائي (لا يمس إعدادات PPPoE/WAN)."
+                android:textSize="12sp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/btn_dns_pick_preset"
+                    style="@style/PrimaryButton"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="6dp"
+                    android:layout_weight="1"
+                    android:text="اختيار مرشّح عائلي" />
+
+                <Button
+                    android:id="@+id/btn_dns_disable"
+                    style="@style/SecondaryButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="إيقاف" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- OpenWrt Readiness Card -->
+        <LinearLayout
+            style="@style/Card"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:orientation="vertical"
+            android:tag="card">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:tag="t_primary"
+                android:text="مستوى الحماية والترقية المستقبلية (OpenWrt)"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tv_blocking_enforcement_level"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:tag="t_muted"
+                android:textSize="12sp" />
+        </LinearLayout>
+    </LinearLayout>
+</ScrollView>

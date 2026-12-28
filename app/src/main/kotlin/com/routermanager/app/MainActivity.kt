@@ -2,7 +2,10 @@ package com.routermanager.app
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.res.ColorStateList
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.LayoutInflater
@@ -16,54 +19,113 @@ import android.widget.TextView
 import com.routermanager.app.discovery.LanGatewayDiscovery
 import com.routermanager.app.security.KeystoreCredentialVault
 import com.routermanager.app.storage.FileBackupStore
+import com.routermanager.app.storage.LocalEventLog
+import com.routermanager.app.ui.UiTheme
 import com.routermanager.core.adapters.dsl124.DLinkDsl124Adapter
+import com.routermanager.core.api.ContentBlockingCatalog
 import com.routermanager.core.api.RouterAdapter
 import com.routermanager.core.api.RouterAdapterRegistry
 import com.routermanager.core.api.SafeChangeExecutor
+import com.routermanager.core.api.applyAdminPasswordChange
+import com.routermanager.core.api.applyContentBlockRule
+import com.routermanager.core.api.applyDeviceSchedule
+import com.routermanager.core.api.applyDhcpConfig
+import com.routermanager.core.api.applyLanDnsFilter
+import com.routermanager.core.api.applyQosConfig
+import com.routermanager.core.api.applySecurityServices
+import com.routermanager.core.api.applyStaticLease
+import com.routermanager.core.api.applyWifiSettings
+import com.routermanager.core.api.rebootRouterSafely
+import com.routermanager.core.api.removeContentBlockRule
+import com.routermanager.core.api.removeDeviceSchedule
+import com.routermanager.core.api.removeStaticLease
 import com.routermanager.core.model.AdapterResult
+import com.routermanager.core.model.AdminPasswordChange
 import com.routermanager.core.model.BackupRecord
 import com.routermanager.core.model.ClientLimitConfig
 import com.routermanager.core.model.ConnectedDevice
 import com.routermanager.core.model.ConnectionType
+import com.routermanager.core.model.ContentBlockRule
+import com.routermanager.core.model.DeviceRole
+import com.routermanager.core.model.DeviceSchedule
+import com.routermanager.core.model.DhcpConfig
+import com.routermanager.core.model.LanDnsConfig
+import com.routermanager.core.model.QosConfig
+import com.routermanager.core.model.QosPriority
+import com.routermanager.core.model.QosRule
 import com.routermanager.core.model.RouterCredentials
 import com.routermanager.core.model.RouterError
 import com.routermanager.core.model.RouterInfo
 import com.routermanager.core.model.SecurityAudit
+import com.routermanager.core.model.SecurityServicesConfig
+import com.routermanager.core.model.StaticDhcpLease
+import com.routermanager.core.model.VerifiedChangeResult
+import com.routermanager.core.model.WifiSettings
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.UUID
 import java.util.concurrent.Executors
 
 /**
- * Single-activity RTL Arabic UI coordinating the 5 Phase-1 screens:
- * Connect, Home, Connected Devices, Client Limit, and Security/Backups.
+ * Single-activity RTL Arabic UI coordinating Phase 1 & Phase 2:
+ * Connect, Home (live + alerts), Devices (roles + limit), Network (Wi-Fi/DHCP/Static/QoS/Schedules/Reboot),
+ * Blocking (categories + custom + schedules + LAN DNS + VPN disclosure), and Security (ACL/Firewall/AdminPass/Backups/EventLog).
  *
  * Talks strictly to RouterAdapter & SafeChangeExecutor — never directly to DSL-124 HTTP details.
  */
 class MainActivity : Activity() {
 
-    private enum class Screen { CONNECT, HOME, DEVICES, LIMIT, SECURITY }
+    private enum class Screen { CONNECT, HOME, DEVICES, NETWORK, BLOCKING, SECURITY }
+    private enum class DeviceFilter { ALL, GUESTS, BLOCKED }
 
     private val worker = Executors.newSingleThreadExecutor()
-    private val adapterRegistry = RouterAdapterRegistry(
-        adapters = listOf(DLinkDsl124Adapter())
-    )
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val adapterRegistry = RouterAdapterRegistry(adapters = listOf(DLinkDsl124Adapter()))
     private var activeAdapter: RouterAdapter = adapterRegistry.all().first()
 
     private lateinit var vault: KeystoreCredentialVault
     private lateinit var backupStore: FileBackupStore
+    private lateinit var eventLog: LocalEventLog
     private lateinit var safeExecutor: SafeChangeExecutor
 
-    // Cached UI state
+    // Cached state
+    private var isDarkMode = false
+    private var autoRefreshEnabled = true
+    private var activeScreen: Screen = Screen.CONNECT
+    private var deviceFilter: DeviceFilter = DeviceFilter.ALL
+    private var blockTargetMac: String = ContentBlockingCatalog.TARGET_ALL_NETWORK
+    private var blockTargetLabel: String = "الشبكة كلها (ALL)"
+
     private var routerInfo: RouterInfo? = null
     private var connectedDevices: List<ConnectedDevice> = emptyList()
+    private var newlyDetectedDevice: ConnectedDevice? = null
     private var clientLimit: ClientLimitConfig = ClientLimitConfig(enabled = false, maxClients = 16)
+    private var wifiSettings: WifiSettings? = null
     private var securityAudit: SecurityAudit? = null
-    private var activeScreen: Screen = Screen.CONNECT
+    private var securityServices: SecurityServicesConfig? = null
+    private var dhcpConfig: DhcpConfig? = null
+    private var staticLeases: List<StaticDhcpLease> = emptyList()
+    private var schedules: List<DeviceSchedule> = emptyList()
+    private var qosConfig: QosConfig = QosConfig(enabled = false)
+    private var blockRules: List<ContentBlockRule> = emptyList()
+    private var lanDnsConfig: LanDnsConfig? = null
+
+    private val autoRefreshTask = object : Runnable {
+        override fun run() {
+            if (activeScreen != Screen.CONNECT && autoRefreshEnabled && routerInfo != null) {
+                refreshLiveStatusSilently()
+            }
+            mainHandler.postDelayed(this, AUTO_REFRESH_INTERVAL_MS)
+        }
+    }
 
     // Shared chrome
+    private lateinit var rootContainer: View
     private lateinit var tvHeaderTitle: TextView
     private lateinit var tvHeaderSubtitle: TextView
+    private lateinit var tvLiveIndicator: TextView
+    private lateinit var btnDarkToggle: TextView
     private lateinit var btnLogout: TextView
     private lateinit var tvGlobalBanner: TextView
     private lateinit var bottomNav: LinearLayout
@@ -72,14 +134,16 @@ class MainActivity : Activity() {
 
     private lateinit var navHome: TextView
     private lateinit var navDevices: TextView
-    private lateinit var navLimit: TextView
+    private lateinit var navNetwork: TextView
+    private lateinit var navBlocking: TextView
     private lateinit var navSecurity: TextView
 
     // Screens
     private lateinit var screenConnect: View
     private lateinit var screenHome: View
     private lateinit var screenDevices: View
-    private lateinit var screenLimit: View
+    private lateinit var screenNetwork: View
+    private lateinit var screenBlocking: View
     private lateinit var screenSecurity: View
 
     // Connect widgets
@@ -92,25 +156,65 @@ class MainActivity : Activity() {
     private lateinit var btnConnect: Button
 
     // Home widgets
+    private lateinit var cardNewDeviceAlert: View
+    private lateinit var tvNewDeviceAlert: TextView
     private lateinit var tvHomeModel: TextView
     private lateinit var tvHomeDetails: TextView
+    private lateinit var swAutoRefresh: Switch
     private lateinit var tvHomeConnectedCount: TextView
+    private lateinit var tvHomeBlockedCount: TextView
     private lateinit var tvHomeLimitSummary: TextView
+    private lateinit var tvHomeRecentEvents: TextView
     private lateinit var tvHomeCapabilities: TextView
 
-    // Devices widgets
+    // Devices & Client Limit widgets
     private lateinit var tvDevicesHeader: TextView
     private lateinit var devicesContainer: LinearLayout
-
-    // Client Limit widgets
-    private lateinit var tvLimitCurrentInfo: TextView
     private lateinit var swLimitEnabled: Switch
     private lateinit var etLimitMax: EditText
     private lateinit var tvLimitWarning: TextView
 
-    // Security & Backups widgets
+    // Network widgets
+    private lateinit var swWifiEnabled: Switch
+    private lateinit var etWifiSsid: EditText
+    private lateinit var etWifiPassword: EditText
+    private lateinit var etWifiChannel: EditText
+    private lateinit var cbWifiHidden: CheckBox
+    private lateinit var swDhcpEnabled: Switch
+    private lateinit var etDhcpStart: EditText
+    private lateinit var etDhcpEnd: EditText
+    private lateinit var etDhcpLease: EditText
+    private lateinit var staticLeasesContainer: LinearLayout
+    private lateinit var swQosEnabled: Switch
+    private lateinit var qosRulesContainer: LinearLayout
+    private lateinit var schedulesContainer: LinearLayout
+
+    // Blocking widgets
+    private lateinit var tvBlockingVpnWarning: TextView
+    private lateinit var btnBlockPickTarget: Button
+    private lateinit var cbCatShortVideo: CheckBox
+    private lateinit var cbCatSocial: CheckBox
+    private lateinit var cbCatGames: CheckBox
+    private lateinit var cbCatAdult: CheckBox
+    private lateinit var etBlockCustomDomains: EditText
+    private lateinit var etBlockStart: EditText
+    private lateinit var etBlockEnd: EditText
+    private lateinit var blockingRulesContainer: LinearLayout
+    private lateinit var tvLanDnsStatus: TextView
+    private lateinit var tvBlockingEnforcementLevel: TextView
+
+    // Security widgets
     private lateinit var tvSecurityWarnings: TextView
+    private lateinit var swSecTelnet: Switch
+    private lateinit var swSecSnmp: Switch
+    private lateinit var swSecUpnp: Switch
+    private lateinit var swSecRemoteWeb: Switch
+    private lateinit var swSecSpi: Switch
+    private lateinit var swSecDos: Switch
+    private lateinit var etAdminOldPass: EditText
+    private lateinit var etAdminNewPass: EditText
     private lateinit var backupsContainer: LinearLayout
+    private lateinit var tvEventLogFull: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -118,24 +222,46 @@ class MainActivity : Activity() {
 
         vault = KeystoreCredentialVault(this)
         backupStore = FileBackupStore(this)
+        eventLog = LocalEventLog(this)
         safeExecutor = SafeChangeExecutor(backupStore)
+
+        isDarkMode = vault.isDarkMode()
+        autoRefreshEnabled = vault.isAutoRefresh()
 
         bindViews()
         wireListeners()
+        applyTheme()
         restoreSavedCredentials()
         runAutoDiscovery()
+        renderStaticBlockingInfo()
         renderBackupsList()
+        renderEventLog()
         showScreen(Screen.CONNECT)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        mainHandler.removeCallbacks(autoRefreshTask)
+        mainHandler.postDelayed(autoRefreshTask, AUTO_REFRESH_INTERVAL_MS)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        mainHandler.removeCallbacks(autoRefreshTask)
     }
 
     override fun onDestroy() {
         super.onDestroy()
+        mainHandler.removeCallbacks(autoRefreshTask)
         worker.shutdownNow()
     }
 
     private fun bindViews() {
+        rootContainer = findViewById(R.id.root_container)
         tvHeaderTitle = findViewById(R.id.tv_header_title)
         tvHeaderSubtitle = findViewById(R.id.tv_header_subtitle)
+        tvLiveIndicator = findViewById(R.id.tv_live_indicator)
+        btnDarkToggle = findViewById(R.id.btn_dark_toggle)
         btnLogout = findViewById(R.id.btn_header_logout)
         tvGlobalBanner = findViewById(R.id.tv_global_banner)
         bottomNav = findViewById(R.id.bottom_nav)
@@ -144,13 +270,15 @@ class MainActivity : Activity() {
 
         navHome = findViewById(R.id.nav_home)
         navDevices = findViewById(R.id.nav_devices)
-        navLimit = findViewById(R.id.nav_limit)
+        navNetwork = findViewById(R.id.nav_network)
+        navBlocking = findViewById(R.id.nav_blocking)
         navSecurity = findViewById(R.id.nav_security)
 
         screenConnect = findViewById(R.id.screen_connect)
         screenHome = findViewById(R.id.screen_home)
         screenDevices = findViewById(R.id.screen_devices)
-        screenLimit = findViewById(R.id.screen_limit)
+        screenNetwork = findViewById(R.id.screen_network)
+        screenBlocking = findViewById(R.id.screen_blocking)
         screenSecurity = findViewById(R.id.screen_security)
 
         tvDiscoveryStatus = findViewById(R.id.tv_discovery_status)
@@ -161,49 +289,118 @@ class MainActivity : Activity() {
         tvConnectError = findViewById(R.id.tv_connect_error)
         btnConnect = findViewById(R.id.btn_connect)
 
+        cardNewDeviceAlert = findViewById(R.id.card_new_device_alert)
+        tvNewDeviceAlert = findViewById(R.id.tv_new_device_alert)
         tvHomeModel = findViewById(R.id.tv_home_model)
         tvHomeDetails = findViewById(R.id.tv_home_details)
+        swAutoRefresh = findViewById(R.id.sw_auto_refresh)
+        swAutoRefresh.isChecked = autoRefreshEnabled
         tvHomeConnectedCount = findViewById(R.id.tv_home_connected_count)
+        tvHomeBlockedCount = findViewById(R.id.tv_home_blocked_count)
         tvHomeLimitSummary = findViewById(R.id.tv_home_limit_summary)
+        tvHomeRecentEvents = findViewById(R.id.tv_home_recent_events)
         tvHomeCapabilities = findViewById(R.id.tv_home_capabilities)
 
         tvDevicesHeader = findViewById(R.id.tv_devices_header)
         devicesContainer = findViewById(R.id.devices_list_container)
-
-        tvLimitCurrentInfo = findViewById(R.id.tv_limit_current_info)
         swLimitEnabled = findViewById(R.id.sw_limit_enabled)
         etLimitMax = findViewById(R.id.et_limit_max)
         tvLimitWarning = findViewById(R.id.tv_limit_warning)
 
+        swWifiEnabled = findViewById(R.id.sw_wifi_enabled)
+        etWifiSsid = findViewById(R.id.et_wifi_ssid)
+        etWifiPassword = findViewById(R.id.et_wifi_password)
+        etWifiChannel = findViewById(R.id.et_wifi_channel)
+        cbWifiHidden = findViewById(R.id.cb_wifi_hidden)
+        swDhcpEnabled = findViewById(R.id.sw_dhcp_enabled)
+        etDhcpStart = findViewById(R.id.et_dhcp_start)
+        etDhcpEnd = findViewById(R.id.et_dhcp_end)
+        etDhcpLease = findViewById(R.id.et_dhcp_lease)
+        staticLeasesContainer = findViewById(R.id.static_leases_container)
+        swQosEnabled = findViewById(R.id.sw_qos_enabled)
+        qosRulesContainer = findViewById(R.id.qos_rules_container)
+        schedulesContainer = findViewById(R.id.schedules_container)
+
+        tvBlockingVpnWarning = findViewById(R.id.tv_blocking_vpn_warning)
+        btnBlockPickTarget = findViewById(R.id.btn_block_pick_target)
+        cbCatShortVideo = findViewById(R.id.cb_cat_short_video)
+        cbCatSocial = findViewById(R.id.cb_cat_social)
+        cbCatGames = findViewById(R.id.cb_cat_games)
+        cbCatAdult = findViewById(R.id.cb_cat_adult)
+        etBlockCustomDomains = findViewById(R.id.et_block_custom_domains)
+        etBlockStart = findViewById(R.id.et_block_start)
+        etBlockEnd = findViewById(R.id.et_block_end)
+        blockingRulesContainer = findViewById(R.id.blocking_rules_container)
+        tvLanDnsStatus = findViewById(R.id.tv_lan_dns_status)
+        tvBlockingEnforcementLevel = findViewById(R.id.tv_blocking_enforcement_level)
+
         tvSecurityWarnings = findViewById(R.id.tv_security_warnings)
+        swSecTelnet = findViewById(R.id.sw_sec_telnet)
+        swSecSnmp = findViewById(R.id.sw_sec_snmp)
+        swSecUpnp = findViewById(R.id.sw_sec_upnp)
+        swSecRemoteWeb = findViewById(R.id.sw_sec_remote_web)
+        swSecSpi = findViewById(R.id.sw_sec_spi)
+        swSecDos = findViewById(R.id.sw_sec_dos)
+        etAdminOldPass = findViewById(R.id.et_admin_old_pass)
+        etAdminNewPass = findViewById(R.id.et_admin_new_pass)
         backupsContainer = findViewById(R.id.backups_list_container)
+        tvEventLogFull = findViewById(R.id.tv_event_log_full)
     }
 
     private fun wireListeners() {
+        btnDarkToggle.setOnClickListener {
+            isDarkMode = !isDarkMode
+            vault.setDarkMode(isDarkMode)
+            applyTheme()
+        }
         findViewById<Button>(R.id.btn_discover).setOnClickListener { runAutoDiscovery() }
         btnConnect.setOnClickListener { attemptLogin() }
         btnLogout.setOnClickListener { disconnect() }
 
         navHome.setOnClickListener { showScreen(Screen.HOME) }
-        navDevices.setOnClickListener { showScreen(Screen.DEVICES); refreshAllData() }
-        navLimit.setOnClickListener { showScreen(Screen.LIMIT); refreshLimitOnly() }
-        navSecurity.setOnClickListener { showScreen(Screen.SECURITY); refreshSecurityOnly() }
+        navDevices.setOnClickListener { showScreen(Screen.DEVICES); renderDevices() }
+        navNetwork.setOnClickListener { showScreen(Screen.NETWORK); refreshNetworkSection() }
+        navBlocking.setOnClickListener { showScreen(Screen.BLOCKING); refreshBlockingSection() }
+        navSecurity.setOnClickListener { showScreen(Screen.SECURITY); refreshSecuritySection() }
 
+        // Home
+        swAutoRefresh.setOnCheckedChangeListener { _, checked ->
+            autoRefreshEnabled = checked
+            vault.setAutoRefresh(checked)
+            tvLiveIndicator.text = if (checked) "● مباشر" else "○ متوقف"
+        }
         findViewById<Button>(R.id.btn_home_refresh).setOnClickListener { refreshAllData() }
-        findViewById<Button>(R.id.btn_shortcut_devices).setOnClickListener { showScreen(Screen.DEVICES); refreshAllData() }
-        findViewById<Button>(R.id.btn_shortcut_limit).setOnClickListener { showScreen(Screen.LIMIT); refreshLimitOnly() }
-        findViewById<Button>(R.id.btn_shortcut_backup).setOnClickListener { showScreen(Screen.SECURITY); refreshSecurityOnly() }
+        findViewById<Button>(R.id.btn_shortcut_devices).setOnClickListener { showScreen(Screen.DEVICES); renderDevices() }
+        findViewById<Button>(R.id.btn_shortcut_network).setOnClickListener { showScreen(Screen.NETWORK); refreshNetworkSection() }
+        findViewById<Button>(R.id.btn_shortcut_blocking).setOnClickListener { showScreen(Screen.BLOCKING); refreshBlockingSection() }
+        findViewById<Button>(R.id.btn_shortcut_backup).setOnClickListener { showScreen(Screen.SECURITY); refreshSecuritySection() }
 
+        findViewById<Button>(R.id.btn_new_device_block).setOnClickListener {
+            val d = newlyDetectedDevice ?: return@setOnClickListener
+            confirmAndToggleBlock(d, d.displayName(vault.loadAlias(d.mac)), blocked = true)
+        }
+        findViewById<Button>(R.id.btn_new_device_allow).setOnClickListener {
+            val d = newlyDetectedDevice ?: return@setOnClickListener
+            vault.addKnownMac(d.mac)
+            newlyDetectedDevice = null
+            cardNewDeviceAlert.visibility = View.GONE
+            logEvent("أجهزة", "تم اعتماد الجهاز الجديد كمعروف: ${d.mac}")
+        }
+
+        // Devices filters + limit
         findViewById<Button>(R.id.btn_devices_refresh).setOnClickListener { refreshAllData() }
+        findViewById<TextView>(R.id.chip_filter_all).setOnClickListener { deviceFilter = DeviceFilter.ALL; renderDevices() }
+        findViewById<TextView>(R.id.chip_filter_guests).setOnClickListener { deviceFilter = DeviceFilter.GUESTS; renderDevices() }
+        findViewById<TextView>(R.id.chip_filter_blocked).setOnClickListener { deviceFilter = DeviceFilter.BLOCKED; renderDevices() }
 
         findViewById<Button>(R.id.btn_limit_minus).setOnClickListener {
             val current = etLimitMax.text.toString().toIntOrNull() ?: clientLimit.maxClients
-            etLimitMax.setText((current - 1).coerceAtLeast(clientLimit.supportedMin).toString())
+            etLimitMax.setText((current - 1).coerceAtLeast(1).toString())
             updateLimitWarningBanner()
         }
         findViewById<Button>(R.id.btn_limit_plus).setOnClickListener {
             val current = etLimitMax.text.toString().toIntOrNull() ?: clientLimit.maxClients
-            etLimitMax.setText((current + 1).coerceAtMost(clientLimit.supportedMax).toString())
+            etLimitMax.setText((current + 1).coerceAtMost(32).toString())
             updateLimitWarningBanner()
         }
         swLimitEnabled.setOnCheckedChangeListener { _, _ -> updateLimitWarningBanner() }
@@ -214,7 +411,48 @@ class MainActivity : Activity() {
         })
         findViewById<Button>(R.id.btn_limit_apply).setOnClickListener { confirmAndApplyLimit() }
 
+        // Network
+        findViewById<Button>(R.id.btn_wifi_apply).setOnClickListener { confirmAndApplyWifi() }
+        findViewById<Button>(R.id.btn_dhcp_apply).setOnClickListener { confirmAndApplyDhcp() }
+        findViewById<Button>(R.id.btn_add_static_lease).setOnClickListener { promptAddStaticLease(null) }
+        findViewById<Button>(R.id.btn_qos_add_rule).setOnClickListener { promptAddQosRule(null) }
+        findViewById<Button>(R.id.btn_qos_apply).setOnClickListener { confirmAndApplyQos() }
+        findViewById<Button>(R.id.btn_add_schedule).setOnClickListener { promptAddSchedule(null) }
+        findViewById<Button>(R.id.btn_reboot_modem).setOnClickListener { confirmReboot() }
+
+        // Blocking
+        btnBlockPickTarget.setOnClickListener { pickBlockTarget() }
+        findViewById<Button>(R.id.btn_block_apply).setOnClickListener { confirmAndApplyBlockRule() }
+        findViewById<Button>(R.id.btn_dns_pick_preset).setOnClickListener { pickLanDnsPreset() }
+        findViewById<Button>(R.id.btn_dns_disable).setOnClickListener { confirmApplyLanDns(LanDnsConfig(false, "", "", "custom"), "إيقاف مرشّح DNS المخصص") }
+
+        // Security
+        findViewById<Button>(R.id.btn_sec_apply).setOnClickListener { confirmAndApplySecurityServices() }
+        findViewById<Button>(R.id.btn_admin_pass_apply).setOnClickListener { confirmAndChangeAdminPassword() }
         findViewById<Button>(R.id.btn_backup_now).setOnClickListener { createBackupNow() }
+        findViewById<Button>(R.id.btn_clear_events).setOnClickListener {
+            eventLog.clear()
+            renderEventLog()
+        }
+    }
+
+    private fun applyTheme() {
+        btnDarkToggle.text = if (isDarkMode) "☀️" else "🌙"
+        UiTheme.applyRecursively(rootContainer, isDarkMode)
+        updateNavColors()
+    }
+
+    private fun logEvent(category: String, message: String, isWarning: Boolean = false) {
+        eventLog.record(category, message, isWarning)
+        renderEventLog()
+    }
+
+    private fun renderStaticBlockingInfo() {
+        tvBlockingVpnWarning.text = ContentBlockingCatalog.VPN_BYPASS_WARNING_ARABIC
+        val bc = activeAdapter.blockingCapabilities
+        val levels = bc.supportedLevels.joinToString(" • ") { it.labelArabic }.ifBlank { "غير مدعوم على مودمك" }
+        val vpnStatus = if (bc.canBlockVpnAndDoh) "مدعوم" else "غير مدعوم على DSL-124 (جاهز لـ OpenWrt لاحقًا)"
+        tvBlockingEnforcementLevel.text = "المستوى الحالي: $levels\nمنع VPN / DoH / DoT: $vpnStatus"
     }
 
     private fun restoreSavedCredentials() {
@@ -228,9 +466,7 @@ class MainActivity : Activity() {
     private fun runAutoDiscovery() {
         val discovery = LanGatewayDiscovery.discover(this)
         tvDiscoveryStatus.text = discovery.statusMessageArabic
-        if (!discovery.gatewayIp.isNullOrBlank()) {
-            etGatewayIp.setText(discovery.gatewayIp)
-        }
+        if (!discovery.gatewayIp.isNullOrBlank()) etGatewayIp.setText(discovery.gatewayIp)
     }
 
     private fun attemptLogin() {
@@ -240,43 +476,29 @@ class MainActivity : Activity() {
 
         tvConnectError.visibility = View.GONE
         hideBanner()
-
-        if (gateway.isEmpty()) {
-            showConnectError("أدخل عنوان المودم أولًا (مثال: 192.168.1.1).")
-            return
-        }
-        if (username.isEmpty()) {
-            showConnectError("أدخل اسم المستخدم للمودم.")
-            return
-        }
-
+        if (gateway.isEmpty()) return showConnectError("أدخل عنوان المودم أولًا (مثال: 192.168.1.1).")
+        if (username.isEmpty()) return showConnectError("أدخل اسم المستخدم للمودم.")
         val discovery = LanGatewayDiscovery.discover(this)
-        if (!discovery.onWifi) {
-            showConnectError(discovery.statusMessageArabic)
-            return
-        }
+        if (!discovery.onWifi) return showConnectError(discovery.statusMessageArabic)
 
         setLoading(true, "جارٍ الاتصال بالمودم والتحقق من الدخول...")
         worker.execute {
-            val detected = adapterRegistry.detectAdapter(gateway)
-            val chosen = detected ?: adapterRegistry.all().first()
-            val creds = RouterCredentials(gatewayIp = gateway, username = username, password = password)
+            val chosen = adapterRegistry.detectAdapter(gateway) ?: adapterRegistry.all().first()
+            val creds = RouterCredentials(gateway, username, password)
             val loginRes = chosen.login(creds)
-
             runOnUiThread {
                 setLoading(false)
                 when (loginRes) {
                     is AdapterResult.Failure -> {
+                        logEvent("دخول", "فشل الاتصال: ${loginRes.error.messageArabic}", isWarning = true)
                         showConnectError(loginRes.error.messageArabic)
                     }
                     is AdapterResult.Success -> {
                         activeAdapter = chosen
                         routerInfo = loginRes.data
-                        if (cbRemember.isChecked) {
-                            vault.save(creds)
-                        } else {
-                            vault.clear()
-                        }
+                        if (cbRemember.isChecked) vault.save(creds) else vault.clear()
+                        logEvent("دخول", "تم الدخول بنجاح إلى ${loginRes.data.model} ($gateway)")
+                        renderStaticBlockingInfo()
                         showScreen(Screen.HOME)
                         renderHome()
                         refreshAllData()
@@ -290,11 +512,28 @@ class MainActivity : Activity() {
         worker.execute {
             activeAdapter.logout()
             runOnUiThread {
+                logEvent("دخول", "تم تسجيل الخروج من المودم")
                 routerInfo = null
                 connectedDevices = emptyList()
-                securityAudit = null
+                newlyDetectedDevice = null
+                cardNewDeviceAlert.visibility = View.GONE
                 hideBanner()
                 showScreen(Screen.CONNECT)
+            }
+        }
+    }
+
+    private fun refreshLiveStatusSilently() {
+        worker.execute {
+            val infoRes = activeAdapter.getRouterInfo()
+            val devRes = activeAdapter.getConnectedDevices()
+            runOnUiThread {
+                if (infoRes is AdapterResult.Success) routerInfo = infoRes.data
+                if (devRes is AdapterResult.Success) {
+                    handleDevicesUpdated(devRes.data)
+                }
+                renderHome()
+                if (activeScreen == Screen.DEVICES) renderDevices()
             }
         }
     }
@@ -303,356 +542,318 @@ class MainActivity : Activity() {
         setLoading(true, "جارٍ قراءة حالة المودم والأجهزة...")
         worker.execute {
             val infoRes = activeAdapter.getRouterInfo()
-            val devicesRes = activeAdapter.getConnectedDevices()
+            val devRes = activeAdapter.getConnectedDevices()
             val limitRes = activeAdapter.getClientLimit()
             val auditRes = activeAdapter.getSecurityAudit()
-
             runOnUiThread {
                 setLoading(false)
                 if (infoRes is AdapterResult.Success) routerInfo = infoRes.data
-                if (devicesRes is AdapterResult.Success) connectedDevices = devicesRes.data
+                if (devRes is AdapterResult.Success) handleDevicesUpdated(devRes.data)
                 if (limitRes is AdapterResult.Success) clientLimit = limitRes.data
                 if (auditRes is AdapterResult.Success) securityAudit = auditRes.data
 
-                val firstError = listOfNotNull(
-                    infoRes.errorOrNull(),
-                    devicesRes.errorOrNull()
-                ).firstOrNull()
-
-                if (firstError is RouterError.SessionExpired) {
-                    showBanner(firstError.messageArabic, isError = true)
+                val err = infoRes.errorOrNull() ?: devRes.errorOrNull()
+                if (err is RouterError.SessionExpired) {
+                    showBanner(err.messageArabic, true)
                     showScreen(Screen.CONNECT)
                     return@runOnUiThread
-                } else if (firstError != null) {
-                    showBanner(firstError.messageArabic, isError = true)
+                } else if (err != null) {
+                    showBanner(err.messageArabic, true)
                 }
 
                 renderHome()
                 renderDevices()
-                renderLimit()
-                renderSecurity()
                 renderBackupsList()
+                renderEventLog()
             }
         }
     }
 
-    private fun refreshLimitOnly() {
-        setLoading(true, "جارٍ قراءة إعداد حد العدد...")
+    private fun handleDevicesUpdated(list: List<ConnectedDevice>) {
+        val known = vault.getKnownMacs()
+        if (known.isEmpty() && list.isNotEmpty()) {
+            // First scan seeds baseline silently so existing home devices don't spam alerts.
+            vault.markAllKnown(list.map { it.mac })
+            newlyDetectedDevice = null
+        } else {
+            val unknown = list.firstOrNull { it.isOnline && !it.isBlocked && !known.contains(it.mac.uppercase()) }
+            if (unknown != null && unknown.mac != newlyDetectedDevice?.mac) {
+                newlyDetectedDevice = unknown
+                val label = unknown.displayName(vault.loadAlias(unknown.mac))
+                tvNewDeviceAlert.text = "⚠️ جهاز جديد اتصل بالشبكة: $label (${unknown.mac})"
+                cardNewDeviceAlert.visibility = View.VISIBLE
+                logEvent("تنبيه", "جهاز جديد: $label (${unknown.mac})", isWarning = true)
+            } else if (unknown == null) {
+                newlyDetectedDevice = null
+                cardNewDeviceAlert.visibility = View.GONE
+            }
+        }
+        connectedDevices = list
+    }
+
+    private fun refreshNetworkSection() {
+        setLoading(true, "جارٍ قراءة الواي فاي وDHCP وQoS والجداول...")
         worker.execute {
-            val limitRes = activeAdapter.getClientLimit()
-            val devRes = activeAdapter.getConnectedDevices()
+            val w = activeAdapter.getWifiSettings()
+            val d = activeAdapter.getDhcpConfig()
+            val l = activeAdapter.getStaticDhcpLeases()
+            val q = activeAdapter.getQosConfig()
+            val s = activeAdapter.getDeviceSchedules()
             runOnUiThread {
                 setLoading(false)
-                if (limitRes is AdapterResult.Success) clientLimit = limitRes.data
-                if (devRes is AdapterResult.Success) connectedDevices = devRes.data
-                limitRes.errorOrNull()?.let { showBanner(it.messageArabic, isError = true) }
-                renderLimit()
+                if (w is AdapterResult.Success) wifiSettings = w.data
+                if (d is AdapterResult.Success) dhcpConfig = d.data
+                if (l is AdapterResult.Success) staticLeases = l.data
+                if (q is AdapterResult.Success) qosConfig = q.data
+                if (s is AdapterResult.Success) schedules = s.data
+                renderNetwork()
             }
         }
     }
 
-    private fun refreshSecurityOnly() {
-        setLoading(true, "جارٍ فحص إعدادات الأمان...")
+    private fun refreshBlockingSection() {
+        setLoading(true, "جارٍ قراءة قواعد الحظر وDNS المحلي...")
         worker.execute {
-            val auditRes = activeAdapter.getSecurityAudit()
+            val rules = activeAdapter.getContentBlockRules()
+            val dns = activeAdapter.getLanDnsConfig()
             runOnUiThread {
                 setLoading(false)
-                if (auditRes is AdapterResult.Success) securityAudit = auditRes.data
-                renderSecurity()
-                renderBackupsList()
+                if (rules is AdapterResult.Success) blockRules = rules.data
+                if (dns is AdapterResult.Success) lanDnsConfig = dns.data
+                renderBlocking()
             }
         }
     }
 
+    private fun refreshSecuritySection() {
+        setLoading(true, "جارٍ فحص خدمات الأمان وجدار الحماية...")
+        worker.execute {
+            val audit = activeAdapter.getSecurityAudit()
+            val services = activeAdapter.getSecurityServices()
+            runOnUiThread {
+                setLoading(false)
+                if (audit is AdapterResult.Success) securityAudit = audit.data
+                if (services is AdapterResult.Success) securityServices = services.data
+                renderSecurity()
+                renderBackupsList()
+                renderEventLog()
+            }
+        }
+    }
+
+    // --- Renderers ---
     private fun renderHome() {
         val info = routerInfo ?: return
         tvHomeModel.text = "${info.model} (${info.firmwareVersion})"
         val lines = buildList {
-            add("عنوان المودم: ${info.gatewayIp}")
-            if (info.ssid.isNotBlank()) add("اسم الشبكة (SSID): ${info.ssid}")
-            if (info.wirelessChannel.isNotBlank()) add("القناة اللاسلكية: ${info.wirelessChannel}")
+            add("العنوان: ${info.gatewayIp}")
+            if (info.ssid.isNotBlank()) add("الشبكة: ${info.ssid}  •  قناة ${info.wirelessChannel.ifBlank { "-" }}")
             if (info.wirelessEncryption.isNotBlank()) add("التشفير: ${info.wirelessEncryption}")
-            if (info.dslStatus.isNotBlank()) add("حالة خط DSL: ${info.dslStatus}")
-            if (info.downstreamRate.isNotBlank() || info.upstreamRate.isNotBlank()) {
-                add("السرعة المتزامنة: تنزيل ${info.downstreamRate} / رفع ${info.upstreamRate}")
-            }
+            if (info.dslStatus.isNotBlank()) add("DSL: ${info.dslStatus}  •  ${info.downstreamRate} / ${info.upstreamRate}")
             if (info.uptime.isNotBlank()) add("مدة التشغيل: ${info.uptime}")
         }
         tvHomeDetails.text = lines.joinToString("\n")
 
-        val onlineCount = connectedDevices.count { it.isOnline && !it.isBlocked }
-        tvHomeConnectedCount.text = onlineCount.toString()
-        tvHomeLimitSummary.text = if (clientLimit.enabled) "${clientLimit.maxClients} كحد أقصى" else "مفتوح"
+        tvHomeConnectedCount.text = connectedDevices.count { it.isOnline && !it.isBlocked }.toString()
+        tvHomeBlockedCount.text = connectedDevices.count { it.isBlocked }.toString()
+        tvHomeLimitSummary.text = if (clientLimit.enabled) "${clientLimit.maxClients}" else "مفتوح"
 
         val caps = activeAdapter.capabilities
         tvHomeCapabilities.text = buildString {
-            appendLine("• الأجهزة المتصلة والمنع/السماح: ${if (caps.connectedDevices && caps.macBlockAllow) "مدعوم" else "غير مدعوم على مودمك"}")
-            appendLine("• حد عدد الأجهزة: ${if (caps.clientLimit) "مدعوم" else "غير مدعوم على مودمك"}")
-            appendLine("• النشاط من الحزم (تقديري): ${if (caps.estimatedPacketActivity) "مدعوم — وسم «تقديري»" else "غير مدعوم على مودمك"}")
+            appendLine("• الواي فاي / DHCP / الأمان وجدار الحماية: مدعوم (مع نسخة احتياطية قبل التعديل)")
+            appendLine("• النشاط من الحزم: مدعوم — موسوم «تقديري»")
+            appendLine("• أولوية QoS: أولوية حركة مرور (وليست تحديد سرعة Mbps رقمي)")
             appendLine("• حصص البيانات الدقيقة بالبايت لكل جهاز: ${if (caps.exactByteQuotas) "مدعوم" else "غير مدعوم على مودمك"}")
-            appendLine("• تحديد السرعة الرقمي (QoS): ${if (caps.qosSpeedLimit) "مدعوم" else "غير مدعوم على مودمك"}")
-            append("• جداول الوقت: ${if (caps.schedules) "مدعوم" else "غير مدعوم على مودمك"}")
+            append("• منع VPN / DoH / DoT: غير مدعوم على DSL-124 (جاهز لـ OpenWrt لاحقًا)")
         }
     }
 
     private fun renderDevices() {
-        devicesContainer.removeAllViews()
         val online = connectedDevices.count { it.isOnline && !it.isBlocked }
         val blocked = connectedDevices.count { it.isBlocked }
         tvDevicesHeader.text = "الأجهزة ($online متصل • $blocked محظور)"
+        swLimitEnabled.isChecked = clientLimit.enabled
+        etLimitMax.setText(clientLimit.maxClients.toString())
+        updateLimitWarningBanner()
 
-        if (connectedDevices.isEmpty()) {
-            val empty = TextView(this).apply {
-                text = "لا توجد أجهزة مسجلة حاليًا أو تعذّر قراءة قائمة الأجهزة."
-                setTextColor(getColor(R.color.text_secondary))
+        val filtered = when (deviceFilter) {
+            DeviceFilter.ALL -> connectedDevices
+            DeviceFilter.GUESTS -> connectedDevices.filter { vault.loadRole(it.mac) == DeviceRole.GUEST }
+            DeviceFilter.BLOCKED -> connectedDevices.filter { it.isBlocked }
+        }
+
+        devicesContainer.removeAllViews()
+        if (filtered.isEmpty()) {
+            devicesContainer.addView(TextView(this).apply {
+                text = "لا توجد أجهزة مطابقة للفلتر الحالي."
+                setTextColor(UiTheme.palette(isDarkMode).textMuted)
                 setPadding(8, 24, 8, 24)
-            }
-            devicesContainer.addView(empty)
+            })
             return
         }
 
         val inflater = LayoutInflater.from(this)
-        for (device in connectedDevices) {
+        for (device in filtered) {
             val card = inflater.inflate(R.layout.item_device, devicesContainer, false)
-            val tvName = card.findViewById<TextView>(R.id.tv_device_name)
-            val tvStatus = card.findViewById<TextView>(R.id.tv_device_status_badge)
-            val tvMeta = card.findViewById<TextView>(R.id.tv_device_meta)
-            val tvActivity = card.findViewById<TextView>(R.id.tv_device_activity)
-            val tvEstBadge = card.findViewById<TextView>(R.id.tv_device_estimated_badge)
-            val btnToggle = card.findViewById<Button>(R.id.btn_device_toggle_block)
+            val alias = vault.loadAlias(device.mac)
+            val role = vault.loadRole(device.mac)
+            val label = device.displayName(alias)
 
-            val localAlias = vault.loadAlias(device.mac)
-            val label = device.displayName(localAlias)
-            tvName.text = label
-            tvName.setOnClickListener { promptRenameDevice(device, localAlias) }
+            card.findViewById<TextView>(R.id.tv_device_name).apply {
+                text = label
+                setOnClickListener { promptEditDeviceNameAndRole(device, alias, role) }
+            }
 
-            val connLabel = when (device.connectionType) {
+            val roleBadge = card.findViewById<TextView>(R.id.tv_device_role_badge)
+            if (role != DeviceRole.UNSPECIFIED) {
+                roleBadge.visibility = View.VISIBLE
+                roleBadge.text = role.labelArabic
+                val bg = if (role == DeviceRole.GUEST) R.color.warn_bg else R.color.info_bg
+                val fg = if (role == DeviceRole.GUEST) R.color.warn_text else R.color.info_text
+                roleBadge.backgroundTintList = ColorStateList.valueOf(getColor(bg))
+                roleBadge.setTextColor(getColor(fg))
+            } else roleBadge.visibility = View.GONE
+
+            val statusBadge = card.findViewById<TextView>(R.id.tv_device_status_badge)
+            val connText = when (device.connectionType) {
                 ConnectionType.WIFI -> "واي فاي"
                 ConnectionType.WIRED -> "سلكي"
                 ConnectionType.UNKNOWN -> "غير معروف"
             }
-
             if (device.isBlocked) {
-                tvStatus.text = "محظور"
-                tvStatus.setTextColor(getColor(R.color.danger_text))
-                tvStatus.backgroundTintList = android.content.res.ColorStateList.valueOf(getColor(R.color.danger_bg))
+                statusBadge.text = "محظور"
+                statusBadge.setTextColor(getColor(R.color.danger_text))
+                statusBadge.backgroundTintList = ColorStateList.valueOf(getColor(R.color.danger_bg))
             } else {
-                tvStatus.text = connLabel
-                tvStatus.setTextColor(getColor(R.color.ok_text))
-                tvStatus.backgroundTintList = android.content.res.ColorStateList.valueOf(getColor(R.color.ok_bg))
+                statusBadge.text = connText
+                statusBadge.setTextColor(getColor(R.color.ok_text))
+                statusBadge.backgroundTintList = ColorStateList.valueOf(getColor(R.color.ok_bg))
             }
 
-            val ipPart = if (device.ip.isNotBlank()) "IP: ${device.ip}   •   " else ""
-            tvMeta.text = "${ipPart}MAC: ${device.mac}"
+            card.findViewById<TextView>(R.id.tv_device_meta).text =
+                (if (device.ip.isNotBlank()) "IP: ${device.ip}  •  " else "") + "MAC: ${device.mac}"
 
-            val total = device.totalPackets
-            if (total != null) {
-                tvActivity.text = "نشاط الحزم: ${device.rxPackets ?: 0} استقبال / ${device.txPackets ?: 0} إرسال"
-                tvEstBadge.visibility = View.VISIBLE
+            val tvAct = card.findViewById<TextView>(R.id.tv_device_activity)
+            val est = card.findViewById<TextView>(R.id.tv_device_estimated_badge)
+            if (device.totalPackets != null) {
+                tvAct.text = "نشاط الحزم: ${device.rxPackets ?: 0} استقبال / ${device.txPackets ?: 0} إرسال"
+                est.visibility = View.VISIBLE
             } else {
-                tvActivity.text = "عدّادات الحزم غير متاحة لهذا الجهاز"
-                tvEstBadge.visibility = View.GONE
+                tvAct.text = "عدّادات الحزم غير متاحة"
+                est.visibility = View.GONE
             }
 
-            if (device.isBlocked) {
-                btnToggle.text = "السماح للجهاز بالاتصال مجددًا"
-                btnToggle.setTextColor(getColor(R.color.ok_text))
-                btnToggle.setOnClickListener { confirmAndToggleBlock(device, label, blocked = false) }
-            } else {
-                btnToggle.text = "منع هذا الجهاز (حظر MAC)"
-                btnToggle.setTextColor(getColor(R.color.danger_text))
-                btnToggle.setOnClickListener { confirmAndToggleBlock(device, label, blocked = true) }
+            card.findViewById<Button>(R.id.btn_device_toggle_block).apply {
+                if (device.isBlocked) {
+                    text = "سماح"
+                    setTextColor(getColor(R.color.ok_text))
+                    setOnClickListener { confirmAndToggleBlock(device, label, blocked = false) }
+                } else {
+                    text = "منع (حظر MAC)"
+                    setTextColor(getColor(R.color.danger_text))
+                    setOnClickListener { confirmAndToggleBlock(device, label, blocked = true) }
+                }
             }
 
+            card.findViewById<Button>(R.id.btn_device_more).setOnClickListener {
+                showDeviceQuickActions(device, label)
+            }
+            UiTheme.applyRecursively(card, isDarkMode)
             devicesContainer.addView(card)
         }
     }
 
-    private fun promptRenameDevice(device: ConnectedDevice, currentAlias: String?) {
-        val input = EditText(this).apply {
-            hint = "مثال: هاتف أحمد أو تلفاز الصالة"
-            setText(currentAlias.orEmpty())
-            setPadding(36, 28, 36, 28)
+    private fun renderNetwork() {
+        wifiSettings?.let {
+            swWifiEnabled.isChecked = it.enabled
+            etWifiSsid.setText(it.ssid)
+            etWifiPassword.setText(it.password)
+            etWifiChannel.setText(it.channel.toString())
+            cbWifiHidden.isChecked = it.hidden
         }
-        AlertDialog.Builder(this)
-            .setTitle("تسمية محلية للجهاز")
-            .setMessage("تُحفظ التسمية على جوالك فقط لتسهيل التعرف على ${device.mac}.")
-            .setView(input)
-            .setPositiveButton("حفظ") { _, _ ->
-                vault.saveAlias(device.mac, input.text.toString())
-                renderDevices()
-            }
-            .setNegativeButton("إلغاء", null)
-            .show()
-    }
-
-    private fun confirmAndToggleBlock(device: ConnectedDevice, label: String, blocked: Boolean) {
-        val title = if (blocked) "تأكيد منع الجهاز" else "تأكيد السماح للجهاز"
-        val message = if (blocked) {
-            "سيتم حظر «$label» (${device.mac}) عبر قائمة MAC Filter في المودم.\n\nالأثر: قد ينقطع اتصال هذا الجهاز فورًا ولن يتمكن من الاتصال مجددًا حتى تسمح له.\n\nالأمان: سيُحفظ أولًا نسخة احتياطية من إعدادات المودم، ثم يُعاد فحص القائمة للتحقق."
+        dhcpConfig?.let {
+            swDhcpEnabled.isChecked = it.enabled
+            etDhcpStart.setText(it.startIp)
+            etDhcpEnd.setText(it.endIp)
+            etDhcpLease.setText(it.leaseTimeMinutes.toString())
+        }
+        staticLeasesContainer.removeAllViews()
+        if (staticLeases.isEmpty()) {
+            staticLeasesContainer.addView(mutedLine("لا توجد حجوزات IP ثابتة حاليًا."))
         } else {
-            "سيتم إزالة «$label» (${device.mac}) من قائمة الحظر في المودم.\n\nالأثر: سيتمكن الجهاز من الاتصال بالشبكة مجددًا.\n\nالأمان: سيُحفظ أولًا نسخة احتياطية ثم يُعاد فحص القائمة للتحقق."
-        }
-
-        AlertDialog.Builder(this)
-            .setTitle(title)
-            .setMessage(message)
-            .setPositiveButton(if (blocked) "نعم، امنعه" else "نعم، اسمح له") { _, _ ->
-                executeToggleBlock(device, label, blocked)
-            }
-            .setNegativeButton("إلغاء", null)
-            .show()
-    }
-
-    private fun executeToggleBlock(device: ConnectedDevice, label: String, blocked: Boolean) {
-        val model = routerInfo?.model ?: activeAdapter.displayNameArabic
-        setLoading(true, "جارٍ أخذ نسخة احتياطية ثم تنفيذ التغيير والتحقق...")
-        worker.execute {
-            val outcome = safeExecutor.applyDeviceBlock(
-                adapter = activeAdapter,
-                model = model,
-                mac = device.mac,
-                blocked = blocked,
-                deviceLabel = label
-            )
-            val refreshed = activeAdapter.getConnectedDevices().getOrNull()
-
-            runOnUiThread {
-                setLoading(false)
-                if (refreshed != null) connectedDevices = refreshed
-                when (outcome) {
-                    is AdapterResult.Failure -> showBanner(outcome.error.messageArabic, isError = true)
-                    is AdapterResult.Success -> {
-                        val v = outcome.data
-                        showBanner(v.messageArabic, isError = !(v.applied && v.verified))
+            for (lease in staticLeases) {
+                staticLeasesContainer.addView(actionRow("${lease.label.ifBlank { "جهاز" }} • ${lease.ip} (${lease.mac})", "حذف") {
+                    confirmAction("حذف حجز IP", "حذف حجز العنوان ${lease.ip} لـ ${lease.mac}؟") {
+                        runSafeAction { safeExecutor.removeStaticLease(activeAdapter, modelName(), lease.mac) }
                     }
-                }
-                renderHome()
-                renderDevices()
-                renderBackupsList()
+                })
             }
         }
-    }
-
-    private fun renderLimit() {
-        val online = connectedDevices.count { it.isOnline && !it.isBlocked }
-        tvLimitCurrentInfo.text = "عدد الأجهزة المتصلة حاليًا: $online جهازًا"
-        swLimitEnabled.isChecked = clientLimit.enabled
-        etLimitMax.setText(clientLimit.maxClients.toString())
-        updateLimitWarningBanner()
-    }
-
-    private fun updateLimitWarningBanner() {
-        val online = connectedDevices.count { it.isOnline && !it.isBlocked }
-        val chosen = etLimitMax.text.toString().toIntOrNull()
-        val enabled = swLimitEnabled.isChecked
-
-        if (enabled && chosen != null && chosen < online) {
-            tvLimitWarning.visibility = View.VISIBLE
-            tvLimitWarning.text = "تحذير: الحد المختار ($chosen) أقل من عدد الأجهزة المتصلة حاليًا ($online). قد ينقطع اتصال بعض الأجهزة أو تُمنع من العودة."
+        swQosEnabled.isChecked = qosConfig.enabled
+        qosRulesContainer.removeAllViews()
+        if (qosConfig.rules.isEmpty()) {
+            qosRulesContainer.addView(mutedLine("لا توجد قواعد أولوية QoS بعد."))
         } else {
-            tvLimitWarning.visibility = View.GONE
-        }
-    }
-
-    private fun confirmAndApplyLimit() {
-        val enabled = swLimitEnabled.isChecked
-        val max = etLimitMax.text.toString().toIntOrNull()
-        if (max == null || max !in clientLimit.supportedMin..clientLimit.supportedMax) {
-            showBanner("أدخل رقمًا صحيحًا بين ${clientLimit.supportedMin} و${clientLimit.supportedMax}.", isError = true)
-            return
-        }
-
-        val online = connectedDevices.count { it.isOnline && !it.isBlocked }
-        val extraWarning = if (enabled && max < online) {
-            "\n\nتحذير: الحد الجديد ($max) أقل من عدد المتصلين حاليًا ($online)!"
-        } else {
-            ""
-        }
-
-        val summary = if (enabled) {
-            "سيتم تفعيل حد عدد الأجهزة على $max جهازًا كحد أقصى.$extraWarning"
-        } else {
-            "سيتم إيقاف حد عدد الأجهزة."
-        }
-
-        AlertDialog.Builder(this)
-            .setTitle("تأكيد تعديل حد عدد الأجهزة")
-            .setMessage("$summary\n\nسيتم أخذ نسخة احتياطية من المودم أولًا، ثم تنفيذ التعديل، ثم إعادة قراءة الإعداد للتحقق.")
-            .setPositiveButton("تأكيد وتطبيق") { _, _ ->
-                executeApplyLimit(ClientLimitConfig(enabled = enabled, maxClients = max))
+            for (rule in qosConfig.rules) {
+                qosRulesContainer.addView(actionRow("${rule.label} (${rule.targetMac}) — ${rule.priority.labelArabic}", "حذف") {
+                    qosConfig = qosConfig.copy(rules = qosConfig.rules.filterNot { it.id == rule.id })
+                    renderNetwork()
+                })
             }
-            .setNegativeButton("إلغاء", null)
-            .show()
-    }
-
-    private fun executeApplyLimit(config: ClientLimitConfig) {
-        val model = routerInfo?.model ?: activeAdapter.displayNameArabic
-        setLoading(true, "جارٍ أخذ نسخة احتياطية ثم تطبيق حد العدد والتحقق...")
-        worker.execute {
-            val outcome = safeExecutor.applyClientLimit(activeAdapter, model, config)
-            val updated = activeAdapter.getClientLimit().getOrNull()
-            runOnUiThread {
-                setLoading(false)
-                if (updated != null) clientLimit = updated
-                when (outcome) {
-                    is AdapterResult.Failure -> showBanner(outcome.error.messageArabic, isError = true)
-                    is AdapterResult.Success -> {
-                        val v = outcome.data
-                        showBanner(v.messageArabic, isError = !(v.applied && v.verified))
+        }
+        schedulesContainer.removeAllViews()
+        if (schedules.isEmpty()) {
+            schedulesContainer.addView(mutedLine("لا توجد جداول وقت محفوظة."))
+        } else {
+            for (sch in schedules) {
+                schedulesContainer.addView(actionRow("${sch.label} (${sch.targetMac}) • ${sch.startTime}–${sch.endTime}", "حذف") {
+                    confirmAction("حذف جدول الوقت", "هل تريد حذف جدول «${sch.label}»؟") {
+                        runSafeAction { safeExecutor.removeDeviceSchedule(activeAdapter, modelName(), sch.id) }
                     }
-                }
-                renderHome()
-                renderLimit()
-                renderBackupsList()
+                })
             }
+        }
+    }
+
+    private fun renderBlocking() {
+        renderStaticBlockingInfo()
+        blockingRulesContainer.removeAllViews()
+        if (blockRules.isEmpty()) {
+            blockingRulesContainer.addView(mutedLine("لا توجد قواعد حظر نشطة حاليًا."))
+        } else {
+            for (r in blockRules) {
+                val cats = r.categories.mapNotNull { ContentBlockingCatalog.findCategory(it)?.nameArabic ?: it }.joinToString("، ")
+                val sched = if (r.scheduleStart.isNotBlank()) " • ${r.scheduleStart}–${r.scheduleEnd}" else " • دائم"
+                val target = if (r.targetMac == "ALL") "الشبكة كلها" else r.targetMac
+                blockingRulesContainer.addView(actionRow("${r.label} ($target)\n$cats$sched", "حذف") {
+                    confirmAction("حذف قاعدة حظر", "هل تريد حذف القاعدة «${r.label}»؟") {
+                        runSafeAction { safeExecutor.removeContentBlockRule(activeAdapter, modelName(), r.id) }
+                    }
+                })
+            }
+        }
+        val dns = lanDnsConfig
+        tvLanDnsStatus.text = if (dns != null && dns.enabled) {
+            "مفعّل: ${dns.primaryDns}${if (dns.secondaryDns.isNotBlank()) " / ${dns.secondaryDns}" else ""} (محلي فقط، دون لمس PPPoE/WAN)."
+        } else {
+            "الحالة الحالية: تلقائي (لا يمس إعدادات PPPoE/WAN)."
         }
     }
 
     private fun renderSecurity() {
-        val audit = securityAudit
-        if (audit == null) {
-            tvSecurityWarnings.text = "لم تُقرأ حالة خدمات الأمان بعد."
-            return
-        }
-        fun flagText(label: String, value: Boolean?): String = when (value) {
-            true -> "⚠️ $label: مفعّل — يُنصح بتعطيله إن لم تكن تحتاجه."
-            false -> "✓ $label: معطّل."
-            null -> "• $label: غير معروف (تعذّر قراءة صفحته من المودم)."
-        }
-
-        val pwdLine = if (audit.usingDefaultPassword) {
-            "⚠️ كلمة مرور الإدارة: تبدو افتراضية أو ضعيفة — غيّرها فورًا من صفحة المودم."
+        val pwdLine = if (securityAudit?.usingDefaultPassword == true) {
+            "⚠️ كلمة مرور الإدارة تبدو افتراضية أو ضعيفة — غيّرها الآن من الأسفل!"
         } else {
-            "✓ كلمة مرور الإدارة: ليست من الكلمات الافتراضية الشائعة."
+            "✓ كلمة مرور الإدارة ليست من الكلمات الافتراضية الشائعة."
         }
-
-        tvSecurityWarnings.text = listOf(
-            pwdLine,
-            flagText("Telnet", audit.telnetEnabled),
-            flagText("SNMP", audit.snmpEnabled),
-            flagText("UPnP", audit.upnpEnabled),
-            flagText("الإدارة عن بُعد (Remote Web)", audit.remoteWebEnabled)
-        ).joinToString("\n")
-    }
-
-    private fun createBackupNow() {
-        val model = routerInfo?.model ?: activeAdapter.displayNameArabic
-        setLoading(true, "جارٍ إنشاء وحفظ نسخة احتياطية محليًا...")
-        worker.execute {
-            val result = safeExecutor.createManualBackup(activeAdapter, model, "نسخة احتياطية يدوية")
-            runOnUiThread {
-                setLoading(false)
-                when (result) {
-                    is AdapterResult.Failure -> showBanner(result.error.messageArabic, isError = true)
-                    is AdapterResult.Success -> {
-                        val rec = result.data
-                        val kb = String.format(Locale.US, "%.1f", rec.sizeBytes / 1024.0)
-                        showBanner("تم حفظ نسخة احتياطية جديدة على الجوال ($kb ك.ب • بصمة ${rec.sha256Short}).", isError = false)
-                        renderBackupsList()
-                    }
-                }
-            }
+        tvSecurityWarnings.text = pwdLine
+        securityServices?.let {
+            swSecTelnet.isChecked = it.telnetEnabled
+            swSecSnmp.isChecked = it.snmpEnabled
+            swSecUpnp.isChecked = it.upnpEnabled
+            swSecRemoteWeb.isChecked = it.remoteWebEnabled
+            swSecSpi.isChecked = it.firewallSpiEnabled
+            swSecDos.isChecked = it.dosProtectionEnabled
         }
     }
 
@@ -660,85 +861,455 @@ class MainActivity : Activity() {
         backupsContainer.removeAllViews()
         val records = backupStore.list()
         if (records.isEmpty()) {
-            val empty = TextView(this).apply {
-                text = "لا توجد نسخ احتياطية محفوظة بعد. سيُنشئ التطبيق واحدة تلقائيًا قبل أي تعديل."
-                setTextColor(getColor(R.color.text_muted))
-                setPadding(4, 16, 4, 16)
-            }
-            backupsContainer.addView(empty)
+            backupsContainer.addView(mutedLine("لا توجد نسخ احتياطية محفوظة بعد."))
             return
         }
-
         val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
         val inflater = LayoutInflater.from(this)
         for (rec in records) {
             val card = inflater.inflate(R.layout.item_backup, backupsContainer, false)
-            card.findViewById<TextView>(R.id.tv_backup_reason).text = rec.reason
             val kb = String.format(Locale.US, "%.1f", rec.sizeBytes / 1024.0)
-            card.findViewById<TextView>(R.id.tv_backup_meta).text =
-                "${fmt.format(Date(rec.createdAtEpochMs))} • ${kb} ك.ب • بصمة: ${rec.sha256Short}"
-
-            card.findViewById<Button>(R.id.btn_backup_restore).setOnClickListener {
-                confirmRestore(rec)
-            }
+            card.findViewById<TextView>(R.id.tv_backup_reason).text = rec.reason
+            card.findViewById<TextView>(R.id.tv_backup_meta).text = "${fmt.format(Date(rec.createdAtEpochMs))} • $kb ك.ب • بصمة: ${rec.sha256Short}"
+            card.findViewById<Button>(R.id.btn_backup_restore).setOnClickListener { confirmRestore(rec) }
             card.findViewById<Button>(R.id.btn_backup_delete).setOnClickListener {
-                AlertDialog.Builder(this)
-                    .setTitle("حذف النسخة الاحتياطية")
-                    .setMessage("هل تريد حذف النسخة «${rec.reason}» من جوالك؟")
-                    .setPositiveButton("حذف") { _, _ ->
-                        backupStore.delete(rec.id)
-                        renderBackupsList()
-                    }
-                    .setNegativeButton("إلغاء", null)
-                    .show()
+                confirmAction("حذف النسخة", "حذف «${rec.reason}» من جوالك؟") {
+                    backupStore.delete(rec.id)
+                    renderBackupsList()
+                }
             }
+            UiTheme.applyRecursively(card, isDarkMode)
             backupsContainer.addView(card)
         }
     }
 
-    private fun confirmRestore(record: BackupRecord) {
+    private fun renderEventLog() {
+        val entries = eventLog.list()
+        val fmt = SimpleDateFormat("HH:mm:ss", Locale.US)
+        if (entries.isEmpty()) {
+            tvHomeRecentEvents.text = "لا توجد أحداث مسجلة بعد."
+            tvEventLogFull.text = "لا توجد أحداث مسجلة بعد."
+            return
+        }
+        val formatLine: (com.routermanager.core.model.EventLogEntry) -> String = {
+            "${if (it.isWarning) "⚠️" else "•"} [${fmt.format(Date(it.timestampMs))}] ${it.category}: ${it.messageArabic}"
+        }
+        tvHomeRecentEvents.text = entries.take(3).joinToString("\n", transform = formatLine)
+        tvEventLogFull.text = entries.joinToString("\n", transform = formatLine)
+    }
+
+    // --- Dialogs & Actions ---
+    private fun promptEditDeviceNameAndRole(device: ConnectedDevice, alias: String?, role: DeviceRole) {
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(40, 24, 40, 12)
+        }
+        val input = EditText(this).apply {
+            hint = "مثال: هاتف عمر / تلفاز الصالة"
+            setText(alias.orEmpty())
+        }
+        layout.addView(input)
+        val roles = arrayOf("بدون وسم", "جهازي", "عائلة", "ضيف")
+        var selectedIdx = when (role) {
+            DeviceRole.UNSPECIFIED -> 0
+            DeviceRole.MY_DEVICE -> 1
+            DeviceRole.FAMILY -> 2
+            DeviceRole.GUEST -> 3
+        }
         AlertDialog.Builder(this)
-            .setTitle("تأكيد استعادة النسخة الاحتياطية")
-            .setMessage("سيتم استعادة إعدادات المودم من نسخة «${record.reason}» (بصمة ${record.sha256Short}).\n\nالأثر: قد يعيد المودم التشغيل وتنقطع الشبكة لدقيقة.\n\nالأمان: سيأخذ التطبيق لقطة أمان حالية أولًا قبل الاستعادة.")
-            .setPositiveButton("نعم، استعد") { _, _ ->
-                val model = routerInfo?.model ?: activeAdapter.displayNameArabic
-                setLoading(true, "جارٍ حفظ لقطة أمان ثم استعادة النسخة الاحتياطية...")
-                worker.execute {
-                    val outcome = safeExecutor.restoreBackupWithSafetySnapshot(activeAdapter, model, record.id)
-                    runOnUiThread {
-                        setLoading(false)
-                        when (outcome) {
-                            is AdapterResult.Failure -> showBanner(outcome.error.messageArabic, isError = true)
-                            is AdapterResult.Success -> {
-                                val v = outcome.data
-                                showBanner(v.messageArabic, isError = !v.applied)
-                            }
-                        }
-                        renderBackupsList()
-                    }
+            .setTitle("تسمية ووسم الجهاز (${device.mac.takeLast(5)})")
+            .setView(layout)
+            .setSingleChoiceItems(roles, selectedIdx) { _, which -> selectedIdx = which }
+            .setPositiveButton("حفظ") { _, _ ->
+                vault.saveAlias(device.mac, input.text.toString())
+                val newRole = when (selectedIdx) {
+                    1 -> DeviceRole.MY_DEVICE
+                    2 -> DeviceRole.FAMILY
+                    3 -> DeviceRole.GUEST
+                    else -> DeviceRole.UNSPECIFIED
                 }
+                vault.saveRole(device.mac, newRole)
+                renderDevices()
             }
             .setNegativeButton("إلغاء", null)
             .show()
     }
+
+    private fun showDeviceQuickActions(device: ConnectedDevice, label: String) {
+        val actions = arrayOf("تسمية ووسم (جهازي/عائلة/ضيف)", "إضافة جدول وقت لهذا الجهاز", "حجز IP ثابت", "تحديد أولوية QoS", "حظر مواقع لهذا الجهاز")
+        AlertDialog.Builder(this)
+            .setTitle(label)
+            .setItems(actions) { _, which ->
+                when (which) {
+                    0 -> promptEditDeviceNameAndRole(device, vault.loadAlias(device.mac), vault.loadRole(device.mac))
+                    1 -> promptAddSchedule(device)
+                    2 -> promptAddStaticLease(device)
+                    3 -> promptAddQosRule(device)
+                    4 -> {
+                        blockTargetMac = device.mac
+                        blockTargetLabel = "$label (${device.mac})"
+                        btnBlockPickTarget.text = blockTargetLabel
+                        showScreen(Screen.BLOCKING)
+                        refreshBlockingSection()
+                    }
+                }
+            }.show()
+    }
+
+    private fun confirmAndToggleBlock(device: ConnectedDevice, label: String, blocked: Boolean) {
+        val action = if (blocked) "منع" else "السماح لـ"
+        confirmAction(
+            "تأكيد $action الجهاز",
+            "سيتم $action «$label» (${device.mac}) عبر MAC Filter.\nسيؤخذ أولًا نسخة احتياطية ثم يُعاد فحص القائمة للتحقق."
+        ) {
+            runSafeAction("حظر") {
+                safeExecutor.applyDeviceBlock(activeAdapter, modelName(), device.mac, blocked, label)
+            }
+        }
+    }
+
+    private fun updateLimitWarningBanner() {
+        val online = connectedDevices.count { it.isOnline && !it.isBlocked }
+        val max = etLimitMax.text.toString().toIntOrNull()
+        if (swLimitEnabled.isChecked && max != null && max < online) {
+            tvLimitWarning.visibility = View.VISIBLE
+            tvLimitWarning.text = "تحذير: الحد ($max) أقل من عدد المتصلين حاليًا ($online)!"
+        } else {
+            tvLimitWarning.visibility = View.GONE
+        }
+    }
+
+    private fun confirmAndApplyLimit() {
+        val max = etLimitMax.text.toString().toIntOrNull()
+        if (max == null || max !in 1..32) return showBanner("أدخل عددًا بين 1 و32.", true)
+        val enabled = swLimitEnabled.isChecked
+        confirmAction(
+            "تأكيد حد عدد الأجهزة",
+            "سيتم ${if (enabled) "تفعيل الحد على $max جهازًا" else "إيقاف الحد"}.\nسيُحفظ أولًا نسخة احتياطية ثم يُعاد قراءة الإعداد."
+        ) {
+            runSafeAction("حد العدد") {
+                safeExecutor.applyClientLimit(activeAdapter, modelName(), ClientLimitConfig(enabled, max))
+            }
+        }
+    }
+
+    private fun confirmAndApplyWifi() {
+        val cfg = WifiSettings(
+            enabled = swWifiEnabled.isChecked,
+            ssid = etWifiSsid.text.toString().trim(),
+            password = etWifiPassword.text.toString(),
+            channel = etWifiChannel.text.toString().toIntOrNull() ?: 0,
+            hidden = cbWifiHidden.isChecked
+        )
+        confirmAction(
+            "تأكيد تعديل الواي فاي",
+            "تنبيه: تغيير اسم الشبكة أو كلمة المرور أو إيقاف الواي فاي سيفصل الجوال فورًا.\nسيُحفظ أولًا نسخة احتياطية ثم يُعاد التحقق."
+        ) {
+            runSafeAction("واي فاي") { safeExecutor.applyWifiSettings(activeAdapter, modelName(), cfg) }
+        }
+    }
+
+    private fun confirmAndApplyDhcp() {
+        val cfg = DhcpConfig(
+            enabled = swDhcpEnabled.isChecked,
+            startIp = etDhcpStart.text.toString().trim(),
+            endIp = etDhcpEnd.text.toString().trim(),
+            leaseTimeMinutes = etDhcpLease.text.toString().toIntOrNull() ?: 1440,
+            dnsPrimary = dhcpConfig?.dnsPrimary.orEmpty(),
+            dnsSecondary = dhcpConfig?.dnsSecondary.orEmpty()
+        )
+        confirmAction("تأكيد تعديل DHCP", "نطاق التوزيع: ${cfg.startIp} – ${cfg.endIp}\nنسخة احتياطية أولًا ثم تحقق.") {
+            runSafeAction("DHCP") { safeExecutor.applyDhcpConfig(activeAdapter, modelName(), cfg) }
+        }
+    }
+
+    private fun promptAddStaticLease(prefill: ConnectedDevice?) {
+        val layout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(40, 20, 40, 8) }
+        val etMac = EditText(this).apply { hint = "MAC"; setText(prefill?.mac.orEmpty()) }
+        val etIp = EditText(this).apply { hint = "IP ثابت (مثال 192.168.1.50)"; setText(prefill?.ip.orEmpty()) }
+        val etLbl = EditText(this).apply { hint = "الاسم"; setText(prefill?.displayName(vault.loadAlias(prefill.mac)).orEmpty()) }
+        layout.addView(etMac); layout.addView(etIp); layout.addView(etLbl)
+        AlertDialog.Builder(this).setTitle("حجز IP ثابت").setView(layout)
+            .setPositiveButton("حجز") { _, _ ->
+                val lease = StaticDhcpLease(etMac.text.toString(), etIp.text.toString(), etLbl.text.toString())
+                runSafeAction("DHCP ثابت") { safeExecutor.applyStaticLease(activeAdapter, modelName(), lease) }
+            }.setNegativeButton("إلغاء", null).show()
+    }
+
+    private fun promptAddQosRule(prefill: ConnectedDevice?) {
+        val layout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(40, 20, 40, 8) }
+        val etMac = EditText(this).apply { hint = "MAC"; setText(prefill?.mac.orEmpty()) }
+        val etLbl = EditText(this).apply { hint = "اسم الجهاز"; setText(prefill?.displayName(vault.loadAlias(prefill.mac)).orEmpty()) }
+        layout.addView(etMac); layout.addView(etLbl)
+        val choices = arrayOf("أولوية عالية", "أولوية متوسطة", "أولوية منخفضة")
+        var idx = 0
+        AlertDialog.Builder(this).setTitle("إضافة قاعدة أولوية QoS").setView(layout)
+            .setSingleChoiceItems(choices, 0) { _, w -> idx = w }
+            .setPositiveButton("إضافة") { _, _ ->
+                val prio = listOf(QosPriority.HIGH, QosPriority.MEDIUM, QosPriority.LOW)[idx]
+                val mac = SafeChangeExecutor.normalizeMac(etMac.text.toString()) ?: return@setPositiveButton showBanner("عنوان MAC غير صالح.", true)
+                val newRule = QosRule("q-${UUID.randomUUID().toString().take(6)}", mac, etLbl.text.toString().ifBlank { mac.takeLast(5) }, prio)
+                qosConfig = qosConfig.copy(rules = qosConfig.rules + newRule)
+                renderNetwork()
+            }.setNegativeButton("إلغاء", null).show()
+    }
+
+    private fun confirmAndApplyQos() {
+        val cfg = qosConfig.copy(enabled = swQosEnabled.isChecked)
+        confirmAction("تأكيد حفظ QoS", "تطبيق أولوية حركة المرور (${cfg.rules.size} قواعد).\nملاحظة: هذه أولوية وليست تحديد سرعة رقمي.") {
+            runSafeAction("QoS") { safeExecutor.applyQosConfig(activeAdapter, modelName(), cfg) }
+        }
+    }
+
+    private fun promptAddSchedule(prefill: ConnectedDevice?) {
+        val layout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(40, 20, 40, 8) }
+        val etLbl = EditText(this).apply { hint = "اسم الجدول (مثال: وقت النوم)" }
+        val etMac = EditText(this).apply { hint = "MAC أو ALL"; setText(prefill?.mac ?: "ALL") }
+        val etStart = EditText(this).apply { hint = "البداية HH:MM"; setText("22:00") }
+        val etEnd = EditText(this).apply { hint = "النهاية HH:MM"; setText("06:00") }
+        layout.addView(etLbl); layout.addView(etMac); layout.addView(etStart); layout.addView(etEnd)
+        AlertDialog.Builder(this).setTitle("إضافة جدول وقت").setView(layout)
+            .setPositiveButton("حفظ") { _, _ ->
+                val sch = DeviceSchedule(
+                    id = "s-${UUID.randomUUID().toString().take(6)}",
+                    targetMac = etMac.text.toString().trim().ifBlank { "ALL" },
+                    label = etLbl.text.toString().ifBlank { "جدول يومي" },
+                    days = setOf(1, 2, 3, 4, 5, 6, 7),
+                    startTime = etStart.text.toString().trim(),
+                    endTime = etEnd.text.toString().trim(),
+                    enabled = true
+                )
+                runSafeAction("جداول") { safeExecutor.applyDeviceSchedule(activeAdapter, modelName(), sch) }
+            }.setNegativeButton("إلغاء", null).show()
+    }
+
+    private fun confirmReboot() {
+        confirmAction("تأكيد إعادة تشغيل المودم", "سيُعاد تشغيل المودم وينقطع الإنترنت لحوالي دقيقة.\nسيُحفظ أولًا نسخة احتياطية من الإعدادات.") {
+            runSafeAction("إعادة تشغيل") { safeExecutor.rebootRouterSafely(activeAdapter, modelName()) }
+        }
+    }
+
+    private fun pickBlockTarget() {
+        val items = mutableListOf("الشبكة كلها (ALL)")
+        val macs = mutableListOf(ContentBlockingCatalog.TARGET_ALL_NETWORK)
+        for (d in connectedDevices) {
+            items.add("${d.displayName(vault.loadAlias(d.mac))} (${d.mac})")
+            macs.add(d.mac)
+        }
+        AlertDialog.Builder(this).setTitle("اختر المستهدف بالحظر")
+            .setItems(items.toTypedArray()) { _, idx ->
+                blockTargetMac = macs[idx]
+                blockTargetLabel = items[idx]
+                btnBlockPickTarget.text = blockTargetLabel
+            }.show()
+    }
+
+    private fun confirmAndApplyBlockRule() {
+        val cats = LinkedHashSet<String>()
+        if (cbCatShortVideo.isChecked) cats.add(ContentBlockingCatalog.CATEGORY_SHORT_VIDEO)
+        if (cbCatSocial.isChecked) cats.add(ContentBlockingCatalog.CATEGORY_SOCIAL)
+        if (cbCatGames.isChecked) cats.add(ContentBlockingCatalog.CATEGORY_GAMES)
+        if (cbCatAdult.isChecked) cats.add(ContentBlockingCatalog.CATEGORY_ADULT)
+        val custom = etBlockCustomDomains.text.toString().split(",", "\n", " ").map { it.trim() }.filter { it.isNotEmpty() }
+        val expanded = ContentBlockingCatalog.resolveDomains(cats, custom)
+        if (expanded.isEmpty()) return showBanner("اختر فئة أو أضف موقعًا صالحًا واحدًا على الأقل.", true)
+
+        val rule = ContentBlockRule(
+            id = "b-${UUID.randomUUID().toString().take(6)}",
+            targetMac = blockTargetMac,
+            label = if (cats.isNotEmpty()) cats.mapNotNull { ContentBlockingCatalog.findCategory(it)?.nameArabic?.substringBefore(" (") }.joinToString("+") else custom.first(),
+            categories = cats,
+            customDomains = custom,
+            scheduleStart = etBlockStart.text.toString().trim(),
+            scheduleEnd = etBlockEnd.text.toString().trim()
+        )
+        confirmAction(
+            "تأكيد تطبيق الحظر",
+            "المستهدف: $blockTargetLabel\nعدد النطاقات: ${expanded.size}\n\n${ContentBlockingCatalog.VPN_BYPASS_WARNING_ARABIC}"
+        ) {
+            runSafeAction("حظر محتوى") { safeExecutor.applyContentBlockRule(activeAdapter, modelName(), rule) }
+        }
+    }
+
+    private fun pickLanDnsPreset() {
+        val presets = ContentBlockingCatalog.DNS_PRESETS
+        val names = presets.map { "${it.nameArabic}\n(${it.primaryIp} / ${it.secondaryIp})" }.toTypedArray()
+        AlertDialog.Builder(this).setTitle("اختر مرشّح DNS عائلي للشبكة المحلية")
+            .setItems(names) { _, idx ->
+                val p = presets[idx]
+                confirmApplyLanDns(LanDnsConfig(true, p.primaryIp, p.secondaryIp, p.id), p.nameArabic)
+            }.show()
+    }
+
+    private fun confirmApplyLanDns(cfg: LanDnsConfig, label: String) {
+        confirmAction(
+            "تأكيد تعديل DNS المحلي",
+            "سيتم ضبط: $label عبر DHCP للشبكة المحلية فقط (بدون لمس PPPoE/WAN).\nتذكير: قد يتجاوز VPN أو DoH/DoT هذا المستوى."
+        ) {
+            runSafeAction("DNS محلي") { safeExecutor.applyLanDnsFilter(activeAdapter, modelName(), cfg) }
+        }
+    }
+
+    private fun confirmAndApplySecurityServices() {
+        val cfg = SecurityServicesConfig(
+            telnetEnabled = swSecTelnet.isChecked,
+            snmpEnabled = swSecSnmp.isChecked,
+            upnpEnabled = swSecUpnp.isChecked,
+            remoteWebEnabled = swSecRemoteWeb.isChecked,
+            firewallSpiEnabled = swSecSpi.isChecked,
+            dosProtectionEnabled = swSecDos.isChecked
+        )
+        confirmAction("تأكيد إعدادات الأمان", "تطبيق حالة Telnet/SNMP/UPnP/Remote Web وجدار الحماية SPI/DoS.\nنسخة احتياطية أولًا ثم تحقق.") {
+            runSafeAction("أمان") { safeExecutor.applySecurityServices(activeAdapter, modelName(), cfg) }
+        }
+    }
+
+    private fun confirmAndChangeAdminPassword() {
+        val oldP = etAdminOldPass.text.toString()
+        val newP = etAdminNewPass.text.toString()
+        if (oldP.isEmpty() || newP.length < 6) return showBanner("أدخل كلمة المرور الحالية وكلمة جديدة من 6 أحرف فأكثر.", true)
+        confirmAction("تأكيد تغيير كلمة مرور الإدارة", "سيتم تغيير كلمة مرور المودم وتحديث الحفظ المشفّر على جهازك. نسخة احتياطية أولًا.") {
+            setLoading(true, "جارٍ تغيير كلمة مرور الإدارة بأمان...")
+            worker.execute {
+                val res = safeExecutor.applyAdminPasswordChange(activeAdapter, modelName(), AdminPasswordChange(oldP, newP))
+                runOnUiThread {
+                    setLoading(false)
+                    when (res) {
+                        is AdapterResult.Failure -> {
+                            showBanner(res.error.messageArabic, true)
+                            logEvent("أمان", res.error.messageArabic, true)
+                        }
+                        is AdapterResult.Success -> {
+                            if (res.data.applied) {
+                                val saved = vault.load()
+                                if (saved != null) vault.save(saved.copy(password = newP))
+                                etPassword.setText(newP)
+                                etAdminOldPass.setText("")
+                                etAdminNewPass.setText("")
+                            }
+                            showBanner(res.data.messageArabic, !res.data.applied)
+                            logEvent("أمان", res.data.messageArabic, !res.data.applied)
+                        }
+                    }
+                    renderBackupsList()
+                }
+            }
+        }
+    }
+
+    private fun createBackupNow() {
+        setLoading(true, "جارٍ إنشاء نسخة احتياطية...")
+        worker.execute {
+            val res = safeExecutor.createManualBackup(activeAdapter, modelName(), "نسخة احتياطية يدوية")
+            runOnUiThread {
+                setLoading(false)
+                when (res) {
+                    is AdapterResult.Failure -> showBanner(res.error.messageArabic, true)
+                    is AdapterResult.Success -> {
+                        val kb = String.format(Locale.US, "%.1f", res.data.sizeBytes / 1024.0)
+                        val msg = "تم حفظ نسخة احتياطية ($kb ك.ب • ${res.data.sha256Short})."
+                        showBanner(msg, false)
+                        logEvent("نسخ", msg)
+                        renderBackupsList()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun confirmRestore(record: BackupRecord) {
+        confirmAction(
+            "تأكيد الاستعادة",
+            "استعادة نسخة «${record.reason}» (${record.sha256Short}). قد يعيد المودم التشغيل لدقيقة.\nسيُحفظ أولًا لقطة أمان حالية."
+        ) {
+            runSafeAction("استعادة") { safeExecutor.restoreBackupWithSafetySnapshot(activeAdapter, modelName(), record.id) }
+        }
+    }
+
+    private fun runSafeAction(logCategory: String = "عملية", action: () -> AdapterResult<VerifiedChangeResult>) {
+        setLoading(true, "نسخة احتياطية أولًا ← تطبيق ← تحقق...")
+        worker.execute {
+            val res = action()
+            runOnUiThread {
+                setLoading(false)
+                when (res) {
+                    is AdapterResult.Failure -> {
+                        showBanner(res.error.messageArabic, true)
+                        logEvent(logCategory, res.error.messageArabic, isWarning = true)
+                    }
+                    is AdapterResult.Success -> {
+                        val v = res.data
+                        showBanner(v.messageArabic, isError = !(v.applied && v.verified))
+                        logEvent(logCategory, v.messageArabic, isWarning = !(v.applied && v.verified))
+                    }
+                }
+                when (activeScreen) {
+                    Screen.HOME, Screen.DEVICES -> refreshAllData()
+                    Screen.NETWORK -> refreshNetworkSection()
+                    Screen.BLOCKING -> refreshBlockingSection()
+                    Screen.SECURITY -> refreshSecuritySection()
+                    Screen.CONNECT -> Unit
+                }
+            }
+        }
+    }
+
+    private fun confirmAction(title: String, message: String, onYes: () -> Unit) {
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setMessage(message)
+            .setPositiveButton("تأكيد") { _, _ -> onYes() }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
+    private fun mutedLine(text: String): TextView = TextView(this).apply {
+        this.text = text
+        textSize = 12f
+        setTextColor(UiTheme.palette(isDarkMode).textMuted)
+        setPadding(4, 8, 4, 8)
+    }
+
+    private fun actionRow(label: String, btnText: String, onClick: () -> Unit): View =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            setPadding(8, 10, 8, 10)
+            addView(TextView(context).apply {
+                text = label
+                textSize = 12f
+                setTextColor(UiTheme.palette(isDarkMode).textPrimary)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            addView(Button(context).apply {
+                text = btnText
+                textSize = 11f
+                setTextColor(getColor(R.color.danger_text))
+                setBackgroundResource(R.drawable.bg_button_secondary)
+                setOnClickListener { onClick() }
+            })
+        }
 
     private fun showScreen(target: Screen) {
         activeScreen = target
         screenConnect.visibility = if (target == Screen.CONNECT) View.VISIBLE else View.GONE
         screenHome.visibility = if (target == Screen.HOME) View.VISIBLE else View.GONE
         screenDevices.visibility = if (target == Screen.DEVICES) View.VISIBLE else View.GONE
-        screenLimit.visibility = if (target == Screen.LIMIT) View.VISIBLE else View.GONE
+        screenNetwork.visibility = if (target == Screen.NETWORK) View.VISIBLE else View.GONE
+        screenBlocking.visibility = if (target == Screen.BLOCKING) View.VISIBLE else View.GONE
         screenSecurity.visibility = if (target == Screen.SECURITY) View.VISIBLE else View.GONE
 
         val connected = target != Screen.CONNECT
         bottomNav.visibility = if (connected) View.VISIBLE else View.GONE
         btnLogout.visibility = if (connected) View.VISIBLE else View.GONE
+        tvLiveIndicator.visibility = if (connected) View.VISIBLE else View.GONE
 
         tvHeaderTitle.text = when (target) {
             Screen.CONNECT -> getString(R.string.app_name)
             Screen.HOME -> "الرئيسية"
-            Screen.DEVICES -> "الأجهزة المتصلة"
-            Screen.LIMIT -> "حد عدد الأجهزة"
+            Screen.DEVICES -> "الأجهزة والحد"
+            Screen.NETWORK -> "الواي فاي والشبكة"
+            Screen.BLOCKING -> "حظر المحتوى"
             Screen.SECURITY -> "الأمان والنسخ"
         }
         tvHeaderSubtitle.text = if (connected) {
@@ -746,34 +1317,34 @@ class MainActivity : Activity() {
         } else {
             getString(R.string.app_subtitle)
         }
-
-        val activeColor = getColor(R.color.primary)
-        val idleColor = getColor(R.color.text_secondary)
-        navHome.setTextColor(if (target == Screen.HOME) activeColor else idleColor)
-        navDevices.setTextColor(if (target == Screen.DEVICES) activeColor else idleColor)
-        navLimit.setTextColor(if (target == Screen.LIMIT) activeColor else idleColor)
-        navSecurity.setTextColor(if (target == Screen.SECURITY) activeColor else idleColor)
+        updateNavColors()
     }
 
-    private fun showConnectError(message: String) {
-        tvConnectError.text = message
-        tvConnectError.visibility = View.VISIBLE
+    private fun updateNavColors() {
+        val p = UiTheme.palette(isDarkMode)
+        navHome.setTextColor(if (activeScreen == Screen.HOME) p.accent else p.textSecondary)
+        navDevices.setTextColor(if (activeScreen == Screen.DEVICES) p.accent else p.textSecondary)
+        navNetwork.setTextColor(if (activeScreen == Screen.NETWORK) p.accent else p.textSecondary)
+        navBlocking.setTextColor(if (activeScreen == Screen.BLOCKING) p.accent else p.textSecondary)
+        navSecurity.setTextColor(if (activeScreen == Screen.SECURITY) p.accent else p.textSecondary)
     }
 
-    private fun showBanner(message: String, isError: Boolean) {
-        tvGlobalBanner.text = message
+    private fun modelName(): String = routerInfo?.model ?: activeAdapter.displayNameArabic
+    private fun showConnectError(msg: String) { tvConnectError.text = msg; tvConnectError.visibility = View.VISIBLE }
+    private fun showBanner(msg: String, isError: Boolean) {
+        tvGlobalBanner.text = msg
         tvGlobalBanner.setBackgroundResource(if (isError) R.drawable.bg_banner_danger else R.drawable.bg_banner_ok)
         tvGlobalBanner.setTextColor(getColor(if (isError) R.color.danger_text else R.color.ok_text))
         tvGlobalBanner.visibility = View.VISIBLE
     }
-
-    private fun hideBanner() {
-        tvGlobalBanner.visibility = View.GONE
-    }
-
+    private fun hideBanner() { tvGlobalBanner.visibility = View.GONE }
     private fun setLoading(loading: Boolean, text: String = "جارٍ التحميل...") {
         loadingBar.visibility = if (loading) View.VISIBLE else View.GONE
         tvLoadingText.text = text
         btnConnect.isEnabled = !loading
+    }
+
+    companion object {
+        private const val AUTO_REFRESH_INTERVAL_MS = 15_000L
     }
 }
