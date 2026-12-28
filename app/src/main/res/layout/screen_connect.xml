@@ -22,6 +22,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:tag="t_primary"
                 android:text="اكتشاف المودم على الشبكة المحلية"
                 android:textColor="@color/text_primary"
                 android:textSize="16sp"
@@ -32,6 +33,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
+                android:tag="t_secondary"
                 android:text="اضغط «اكتشاف تلقائي» للبحث عن بوابة الشبكة المنزلية."
                 android:textColor="@color/text_secondary"
                 android:textSize="13sp" />
@@ -42,6 +44,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
+                android:tag="btn_secondary"
                 android:text="@string/btn_discover" />
         </LinearLayout>
 
@@ -57,6 +60,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:tag="t_primary"
                 android:text="بيانات الدخول إلى المودم"
                 android:textColor="@color/text_primary"
                 android:textSize="16sp"
@@ -66,6 +70,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
+                android:tag="t_secondary"
                 android:text="@string/label_gateway"
                 android:textColor="@color/text_secondary"
                 android:textSize="13sp"
@@ -80,12 +85,14 @@
                 android:hint="192.168.1.1"
                 android:inputType="textUri"
                 android:maxLines="1"
+                android:tag="input"
                 android:textDirection="ltr" />
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
+                android:tag="t_secondary"
                 android:text="@string/label_username"
                 android:textColor="@color/text_secondary"
                 android:textSize="13sp"
@@ -100,6 +107,7 @@
                 android:hint="admin"
                 android:inputType="textNoSuggestions"
                 android:maxLines="1"
+                android:tag="input"
                 android:text="admin"
                 android:textDirection="ltr" />
 
@@ -107,6 +115,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
+                android:tag="t_secondary"
                 android:text="@string/label_password"
                 android:textColor="@color/text_secondary"
                 android:textSize="13sp"
@@ -121,6 +130,7 @@
                 android:hint="••••••••"
                 android:inputType="textPassword"
                 android:maxLines="1"
+                android:tag="input"
                 android:textDirection="ltr" />
 
             <CheckBox
@@ -140,6 +150,7 @@
                 android:layout_marginTop="12dp"
                 android:background="@drawable/bg_banner_danger"
                 android:padding="12dp"
+                android:tag="banner_danger"
                 android:textColor="@color/danger_text"
                 android:textSize="13sp"
                 android:visibility="gone" />
@@ -150,6 +161,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="14dp"
+                android:tag="btn_primary"
                 android:text="@string/btn_connect" />
         </LinearLayout>
 
@@ -162,6 +174,7 @@
             android:backgroundTint="@color/info_bg"
             android:gravity="center"
             android:padding="12dp"
+            android:tag="banner_info"
             android:text="🔒 يعمل محليًا فقط عبر شبكة البيت: لا خوادم، لا حسابات، لا تتبع، ولا إعلانات. كلمة المرور تُحفظ مشفّرة بمفتاح Android Keystore على جهازك فقط."
             android:textColor="@color/info_text"
             android:textSize="12sp" />
@@ -171,6 +184,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
             android:gravity="center"
+            android:tag="t_muted"
             android:text="المودم المدعوم حاليًا: D-Link DSL-124 (ME_1.00) • بنية جاهزة لمحولات أخرى"
             android:textColor="@color/text_muted"
             android:textSize="11sp" />

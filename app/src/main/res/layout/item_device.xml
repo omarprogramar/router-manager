@@ -34,6 +34,7 @@
             android:paddingTop="3dp"
             android:paddingEnd="8dp"
             android:paddingBottom="3dp"
+            android:tag="pill_info"
             android:textColor="@color/info_text"
             android:textSize="10sp"
             android:textStyle="bold"
@@ -48,6 +49,7 @@
             android:paddingTop="3dp"
             android:paddingEnd="10dp"
             android:paddingBottom="3dp"
+            android:tag="pill_ok"
             android:textSize="11sp"
             android:textStyle="bold" />
     </LinearLayout>
@@ -90,6 +92,7 @@
             android:paddingTop="2dp"
             android:paddingEnd="8dp"
             android:paddingBottom="2dp"
+            android:tag="pill_warn"
             android:text="@string/badge_estimated"
             android:textColor="@color/warn_text"
             android:textSize="10sp"

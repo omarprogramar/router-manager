@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html>
+<head><title>URL Block Setup</title></head>
+<body>
+  <h3>URL Block</h3>
+  <form method="POST" action="/form2UrlFilter.cgi">
+    <input type="hidden" name="csrf_tok" value="real-form-token-1">
+    <input type="hidden" name="submit-url" value="/fw-urlblock.htm">
+    <table>
+      <tr>
+        <td><input type="checkbox" name="urlfilter_en" value="1" checked> Enable URL Filter</td>
+      </tr>
+      <tr>
+        <td>URL/Domain: <input type="text" name="urlAddr" value=""></td>
+        <td><input type="submit" name="addUrl" value="Add"></td>
+      </tr>
+    </table>
+  </form>
+  <table>
+    <tr><th>No.</th><th>Blocked URL</th><th>Action</th></tr>
+    __ROWS__
+  </table>
+</body>
+</html>

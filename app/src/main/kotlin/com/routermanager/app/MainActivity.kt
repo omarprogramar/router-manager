@@ -116,6 +116,8 @@ class MainActivity : Activity() {
     private var schedules: List<DeviceSchedule> = emptyList()
     private var qosConfig: QosConfig = QosConfig(enabled = false)
     private var blockRules: List<ContentBlockRule> = emptyList()
+    private var lastBlockingError: String? = null
+    private var lastBannerTone: UiTheme.Tone = UiTheme.Tone.OK
     private var lanDnsConfig: LanDnsConfig? = null
 
     private val autoRefreshTask = object : Runnable {
@@ -450,6 +452,7 @@ class MainActivity : Activity() {
         findViewById<Button>(R.id.btn_open_diagnostics).setOnClickListener { openDiagnostics() }
         tvGlobalBanner.setOnClickListener { openDiagnostics() }
         findViewById<Button>(R.id.btn_diag_copy).setOnClickListener { copyDiagnosticsReport() }
+        findViewById<Button>(R.id.btn_diag_discover_blocking).setOnClickListener { runBlockingDiscoveryDiagnostic() }
         findViewById<Button>(R.id.btn_diag_test_backup).setOnClickListener { runBackupDiagnosticOnly() }
         findViewById<Button>(R.id.btn_diag_clear).setOnClickListener {
             activeAdapter.diagnosticsLog()?.clear()
@@ -461,8 +464,32 @@ class MainActivity : Activity() {
     }
 
     private fun applyTheme() {
+        val p = UiTheme.palette(isDarkMode)
         btnDarkToggle.text = if (isDarkMode) "☀️" else "🌙"
+        window.statusBarColor = p.headerBg
+        window.navigationBarColor = p.navBg
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.insetsController?.setSystemBarsAppearance(
+                if (isDarkMode) 0 else android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
+                android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+            )
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            @Suppress("DEPRECATION")
+            val flags = window.decorView.systemUiVisibility
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = if (isDarkMode) {
+                flags and View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR.inv()
+            } else {
+                flags or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+            }
+        }
         UiTheme.applyRecursively(rootContainer, isDarkMode)
+        UiTheme.applyBannerStyle(tvGlobalBanner, lastBannerTone, isDarkMode)
+        updateFilterChipStyles()
+        renderDevices()
+        renderNetwork()
+        renderBlocking()
+        renderBackupsList()
         updateNavColors()
     }
 
@@ -636,13 +663,22 @@ class MainActivity : Activity() {
     }
 
     private fun refreshBlockingSection() {
-        setLoading(true, "جارٍ قراءة قواعد الحظر وDNS المحلي...")
+        setLoading(true, "جارٍ فحص قائمة المودم وقراءة قواعد الحظر وDNS المحلي...")
         worker.execute {
             val rules = activeAdapter.getContentBlockRules()
             val dns = activeAdapter.getLanDnsConfig()
             runOnUiThread {
                 setLoading(false)
-                if (rules is AdapterResult.Success) blockRules = rules.data
+                when (rules) {
+                    is AdapterResult.Success -> {
+                        blockRules = rules.data
+                        lastBlockingError = null
+                    }
+                    is AdapterResult.Failure -> {
+                        lastBlockingError = rules.error.messageArabic
+                        showBanner(rules.error.messageArabic, true)
+                    }
+                }
                 if (dns is AdapterResult.Success) lanDnsConfig = dns.data
                 renderBlocking()
             }
@@ -692,7 +728,17 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun updateFilterChipStyles() {
+        val chipAll = findViewById<TextView>(R.id.chip_filter_all)
+        val chipGuests = findViewById<TextView>(R.id.chip_filter_guests)
+        val chipBlocked = findViewById<TextView>(R.id.chip_filter_blocked)
+        UiTheme.applyPillStyle(chipAll, if (deviceFilter == DeviceFilter.ALL) UiTheme.Tone.OK else UiTheme.Tone.NEUTRAL, isDarkMode)
+        UiTheme.applyPillStyle(chipGuests, if (deviceFilter == DeviceFilter.GUESTS) UiTheme.Tone.WARN else UiTheme.Tone.NEUTRAL, isDarkMode)
+        UiTheme.applyPillStyle(chipBlocked, if (deviceFilter == DeviceFilter.BLOCKED) UiTheme.Tone.DANGER else UiTheme.Tone.NEUTRAL, isDarkMode)
+    }
+
     private fun renderDevices() {
+        updateFilterChipStyles()
         val online = connectedDevices.count { it.isOnline && !it.isBlocked }
         val blocked = connectedDevices.count { it.isBlocked }
         tvDevicesHeader.text = "الأجهزة ($online متصل • $blocked محظور)"
@@ -732,10 +778,7 @@ class MainActivity : Activity() {
             if (role != DeviceRole.UNSPECIFIED) {
                 roleBadge.visibility = View.VISIBLE
                 roleBadge.text = role.labelArabic
-                val bg = if (role == DeviceRole.GUEST) R.color.warn_bg else R.color.info_bg
-                val fg = if (role == DeviceRole.GUEST) R.color.warn_text else R.color.info_text
-                roleBadge.backgroundTintList = ColorStateList.valueOf(getColor(bg))
-                roleBadge.setTextColor(getColor(fg))
+                roleBadge.tag = if (role == DeviceRole.GUEST) "pill_warn" else "pill_info"
             } else roleBadge.visibility = View.GONE
 
             val statusBadge = card.findViewById<TextView>(R.id.tv_device_status_badge)
@@ -746,12 +789,10 @@ class MainActivity : Activity() {
             }
             if (device.isBlocked) {
                 statusBadge.text = "محظور"
-                statusBadge.setTextColor(getColor(R.color.danger_text))
-                statusBadge.backgroundTintList = ColorStateList.valueOf(getColor(R.color.danger_bg))
+                statusBadge.tag = "pill_danger"
             } else {
                 statusBadge.text = connText
-                statusBadge.setTextColor(getColor(R.color.ok_text))
-                statusBadge.backgroundTintList = ColorStateList.valueOf(getColor(R.color.ok_bg))
+                statusBadge.tag = "pill_ok"
             }
 
             card.findViewById<TextView>(R.id.tv_device_meta).text =
@@ -770,11 +811,11 @@ class MainActivity : Activity() {
             card.findViewById<Button>(R.id.btn_device_toggle_block).apply {
                 if (device.isBlocked) {
                     text = "سماح"
-                    setTextColor(getColor(R.color.ok_text))
+                    tag = "btn_ok"
                     setOnClickListener { confirmAndToggleBlock(device, label, blocked = false) }
                 } else {
                     text = "منع (حظر MAC)"
-                    setTextColor(getColor(R.color.danger_text))
+                    tag = "btn_danger"
                     setOnClickListener { confirmAndToggleBlock(device, label, blocked = true) }
                 }
             }
@@ -842,14 +883,24 @@ class MainActivity : Activity() {
     private fun renderBlocking() {
         renderStaticBlockingInfo()
         blockingRulesContainer.removeAllViews()
-        if (blockRules.isEmpty()) {
+        val err = lastBlockingError
+        if (!err.isNullOrBlank()) {
+            blockingRulesContainer.addView(TextView(this).apply {
+                text = err
+                textSize = 12f
+                val pad = (10 * resources.displayMetrics.density).toInt()
+                setPadding(pad, pad, pad, pad)
+                UiTheme.applyBannerStyle(this, UiTheme.Tone.DANGER, isDarkMode)
+            })
+        } else if (blockRules.isEmpty()) {
             blockingRulesContainer.addView(mutedLine("لا توجد قواعد حظر نشطة حاليًا."))
         } else {
             for (r in blockRules) {
                 val cats = r.categories.mapNotNull { ContentBlockingCatalog.findCategory(it)?.nameArabic ?: it }.joinToString("، ")
                 val sched = if (r.scheduleStart.isNotBlank()) " • ${r.scheduleStart}–${r.scheduleEnd}" else " • دائم"
                 val target = if (r.targetMac == "ALL") "الشبكة كلها" else r.targetMac
-                blockingRulesContainer.addView(actionRow("${r.label} ($target)\n$cats$sched", "حذف") {
+                val subtitle = listOfNotNull(cats.takeIf { it.isNotBlank() }, r.customDomains.joinToString(", ").takeIf { it.isNotBlank() }).joinToString(" • ")
+                blockingRulesContainer.addView(actionRow("${r.label} ($target)\n$subtitle$sched", "حذف") {
                     confirmAction("حذف قاعدة حظر", "هل تريد حذف القاعدة «${r.label}»؟") {
                         runSafeAction { safeExecutor.removeContentBlockRule(activeAdapter, modelName(), r.id) }
                     }
@@ -940,7 +991,7 @@ class MainActivity : Activity() {
             DeviceRole.FAMILY -> 2
             DeviceRole.GUEST -> 3
         }
-        AlertDialog.Builder(this)
+        dialogBuilder()
             .setTitle("تسمية ووسم الجهاز (${device.mac.takeLast(5)})")
             .setView(layout)
             .setSingleChoiceItems(roles, selectedIdx) { _, which -> selectedIdx = which }
@@ -961,7 +1012,7 @@ class MainActivity : Activity() {
 
     private fun showDeviceQuickActions(device: ConnectedDevice, label: String) {
         val actions = arrayOf("تسمية ووسم (جهازي/عائلة/ضيف)", "إضافة جدول وقت لهذا الجهاز", "حجز IP ثابت", "تحديد أولوية QoS", "حظر مواقع لهذا الجهاز")
-        AlertDialog.Builder(this)
+        dialogBuilder()
             .setTitle(label)
             .setItems(actions) { _, which ->
                 when (which) {
@@ -1053,7 +1104,7 @@ class MainActivity : Activity() {
         val etIp = EditText(this).apply { hint = "IP ثابت (مثال 192.168.1.50)"; setText(prefill?.ip.orEmpty()) }
         val etLbl = EditText(this).apply { hint = "الاسم"; setText(prefill?.displayName(vault.loadAlias(prefill.mac)).orEmpty()) }
         layout.addView(etMac); layout.addView(etIp); layout.addView(etLbl)
-        AlertDialog.Builder(this).setTitle("حجز IP ثابت").setView(layout)
+        dialogBuilder().setTitle("حجز IP ثابت").setView(layout)
             .setPositiveButton("حجز") { _, _ ->
                 val lease = StaticDhcpLease(etMac.text.toString(), etIp.text.toString(), etLbl.text.toString())
                 runSafeAction("DHCP ثابت") { safeExecutor.applyStaticLease(activeAdapter, modelName(), lease) }
@@ -1067,7 +1118,7 @@ class MainActivity : Activity() {
         layout.addView(etMac); layout.addView(etLbl)
         val choices = arrayOf("أولوية عالية", "أولوية متوسطة", "أولوية منخفضة")
         var idx = 0
-        AlertDialog.Builder(this).setTitle("إضافة قاعدة أولوية QoS").setView(layout)
+        dialogBuilder().setTitle("إضافة قاعدة أولوية QoS").setView(layout)
             .setSingleChoiceItems(choices, 0) { _, w -> idx = w }
             .setPositiveButton("إضافة") { _, _ ->
                 val prio = listOf(QosPriority.HIGH, QosPriority.MEDIUM, QosPriority.LOW)[idx]
@@ -1092,7 +1143,7 @@ class MainActivity : Activity() {
         val etStart = EditText(this).apply { hint = "البداية HH:MM"; setText("22:00") }
         val etEnd = EditText(this).apply { hint = "النهاية HH:MM"; setText("06:00") }
         layout.addView(etLbl); layout.addView(etMac); layout.addView(etStart); layout.addView(etEnd)
-        AlertDialog.Builder(this).setTitle("إضافة جدول وقت").setView(layout)
+        dialogBuilder().setTitle("إضافة جدول وقت").setView(layout)
             .setPositiveButton("حفظ") { _, _ ->
                 val sch = DeviceSchedule(
                     id = "s-${UUID.randomUUID().toString().take(6)}",
@@ -1120,7 +1171,7 @@ class MainActivity : Activity() {
             items.add("${d.displayName(vault.loadAlias(d.mac))} (${d.mac})")
             macs.add(d.mac)
         }
-        AlertDialog.Builder(this).setTitle("اختر المستهدف بالحظر")
+        dialogBuilder().setTitle("اختر المستهدف بالحظر")
             .setItems(items.toTypedArray()) { _, idx ->
                 blockTargetMac = macs[idx]
                 blockTargetLabel = items[idx]
@@ -1158,7 +1209,7 @@ class MainActivity : Activity() {
     private fun pickLanDnsPreset() {
         val presets = ContentBlockingCatalog.DNS_PRESETS
         val names = presets.map { "${it.nameArabic}\n(${it.primaryIp} / ${it.secondaryIp})" }.toTypedArray()
-        AlertDialog.Builder(this).setTitle("اختر مرشّح DNS عائلي للشبكة المحلية")
+        dialogBuilder().setTitle("اختر مرشّح DNS عائلي للشبكة المحلية")
             .setItems(names) { _, idx ->
                 val p = presets[idx]
                 confirmApplyLanDns(LanDnsConfig(true, p.primaryIp, p.secondaryIp, p.id), p.nameArabic)
@@ -1283,8 +1334,11 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun dialogBuilder(): AlertDialog.Builder =
+        AlertDialog.Builder(this, UiTheme.dialogTheme(isDarkMode))
+
     private fun confirmAction(title: String, message: String, onYes: () -> Unit) {
-        AlertDialog.Builder(this)
+        dialogBuilder()
             .setTitle(title)
             .setMessage(message)
             .setPositiveButton("تأكيد") { _, _ -> onYes() }
@@ -1313,8 +1367,8 @@ class MainActivity : Activity() {
             addView(Button(context).apply {
                 text = btnText
                 textSize = 11f
-                setTextColor(getColor(R.color.danger_text))
-                setBackgroundResource(R.drawable.bg_button_secondary)
+                tag = "btn_danger"
+                UiTheme.applyButtonStyle(this, "btn_danger", isDarkMode)
                 setOnClickListener { onClick() }
             })
         }
@@ -1333,7 +1387,8 @@ class MainActivity : Activity() {
             androidVersion = "API ${Build.VERSION.SDK_INT} (${Build.VERSION.RELEASE})",
             gatewayIp = gw,
             adapterId = activeAdapter.adapterId,
-            lastBackupSummary = lastBackupSummary
+            lastBackupSummary = lastBackupSummary,
+            discoveredSummary = activeAdapter.discoveredBlockingSummary()
         ) ?: "لا يتوفر سجل تشخيص لهذا المحول."
     }
 
@@ -1346,6 +1401,28 @@ class MainActivity : Activity() {
         val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
         cm?.setPrimaryClip(ClipData.newPlainText("RouterManager Diagnostics", report))
         showBanner("تم نسخ تقرير التشخيص (بدون أي كلمات مرور). يمكنك لصقه وإرساله إلى عمور.", isError = false)
+    }
+
+    private fun runBlockingDiscoveryDiagnostic() {
+        val dsl = activeAdapter as? DLinkDsl124Adapter
+            ?: return showBanner("هذا المحول لا يحتاج فحص قائمة DSL-124.", false)
+        setLoading(true, "جارٍ فحص قائمة المودم بحثًا عن صفحة الحظر (قراءة فقط)...")
+        worker.execute {
+            val res = dsl.discoverBlockingForm(forceRefresh = true)
+            runOnUiThread {
+                setLoading(false)
+                when (res) {
+                    is AdapterResult.Success -> {
+                        val summary = res.data.diagnosticSummary()
+                        showBanner(summary, isError = res.data.blockingForm == null)
+                    }
+                    is AdapterResult.Failure -> {
+                        showBanner(res.error.messageArabic, isError = true)
+                    }
+                }
+                renderDiagnostics()
+            }
+        }
     }
 
     private fun runBackupDiagnosticOnly() {
@@ -1412,11 +1489,15 @@ class MainActivity : Activity() {
     }
 
     private fun modelName(): String = routerInfo?.model ?: activeAdapter.displayNameArabic
-    private fun showConnectError(msg: String) { tvConnectError.text = msg; tvConnectError.visibility = View.VISIBLE }
+    private fun showConnectError(msg: String) {
+        tvConnectError.text = msg
+        UiTheme.applyBannerStyle(tvConnectError, UiTheme.Tone.DANGER, isDarkMode)
+        tvConnectError.visibility = View.VISIBLE
+    }
     private fun showBanner(msg: String, isError: Boolean) {
+        lastBannerTone = if (isError) UiTheme.Tone.DANGER else UiTheme.Tone.OK
         tvGlobalBanner.text = msg
-        tvGlobalBanner.setBackgroundResource(if (isError) R.drawable.bg_banner_danger else R.drawable.bg_banner_ok)
-        tvGlobalBanner.setTextColor(getColor(if (isError) R.color.danger_text else R.color.ok_text))
+        UiTheme.applyBannerStyle(tvGlobalBanner, lastBannerTone, isDarkMode)
         tvGlobalBanner.visibility = View.VISIBLE
     }
     private fun hideBanner() { tvGlobalBanner.visibility = View.GONE }

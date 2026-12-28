@@ -13,6 +13,7 @@ import java.net.ProtocolException
 import java.net.Socket
 import java.net.SocketException
 import java.net.SocketTimeoutException
+import java.net.URI
 import java.net.URL
 import java.net.URLEncoder
 import java.net.UnknownHostException
@@ -59,8 +60,9 @@ sealed class HttpResult {
  * - Expect literal raw form keys like `submit.htm?saveconf.htm=Back+Settings` (not `%3F`)
  * - Trigger `unexpected end of stream` on Android's built-in HttpURLConnection (OkHttp)
  *
- * Automatically retries transient stream drops and falls back to a tolerant raw TCP Socket
- * HTTP/1.1 (`Connection: close`, `Accept-Encoding: identity`) client. Refuses all non-LAN hosts.
+ * Automatic retry and tolerant raw TCP Socket fallback are enabled strictly for idempotent
+ * reads (GET) and backup downloads (POST /form2saveConf.cgi). Mutating POST requests NEVER
+ * auto-retry after a connection drop or timeout unless explicitly verified as not applied.
  */
 class LocalHttpClient(
     private val connectTimeoutMs: Int = 5000,
@@ -100,9 +102,25 @@ class LocalHttpClient(
     }
 
     fun get(baseUrl: String, path: String, refererPath: String? = null): HttpResult =
-        executeWithFallback(baseUrl, path, "GET", null, null, refererPath, preferRawSocket = false)
+        executeWithFallback(
+            baseUrl = baseUrl,
+            path = path,
+            method = "GET",
+            contentType = null,
+            body = null,
+            refererPath = refererPath,
+            preferRawSocket = false,
+            allowRetry = true
+        )
 
-    fun postForm(baseUrl: String, path: String, form: Map<String, String>, refererPath: String? = null): HttpResult {
+    fun postForm(
+        baseUrl: String,
+        path: String,
+        form: Map<String, String>,
+        refererPath: String? = null,
+        preferRawSocket: Boolean = false,
+        allowRetry: Boolean = false
+    ): HttpResult {
         val encoded = form.entries.joinToString("&") { (k, v) ->
             "${URLEncoder.encode(k, "UTF-8")}=${URLEncoder.encode(v, "UTF-8")}"
         }.toByteArray(StandardCharsets.UTF_8)
@@ -113,7 +131,8 @@ class LocalHttpClient(
             contentType = "application/x-www-form-urlencoded",
             body = encoded,
             refererPath = refererPath,
-            preferRawSocket = false
+            preferRawSocket = preferRawSocket,
+            allowRetry = allowRetry
         )
     }
 
@@ -127,7 +146,8 @@ class LocalHttpClient(
         path: String,
         rawFormBody: String,
         refererPath: String? = null,
-        preferRawSocket: Boolean = false
+        preferRawSocket: Boolean = false,
+        allowRetry: Boolean = false
     ): HttpResult = executeWithFallback(
         baseUrl = baseUrl,
         path = path,
@@ -135,7 +155,8 @@ class LocalHttpClient(
         contentType = "application/x-www-form-urlencoded",
         body = rawFormBody.toByteArray(StandardCharsets.UTF_8),
         refererPath = refererPath,
-        preferRawSocket = preferRawSocket
+        preferRawSocket = preferRawSocket,
+        allowRetry = allowRetry
     )
 
     fun postRaw(
@@ -143,8 +164,18 @@ class LocalHttpClient(
         path: String,
         contentType: String,
         body: ByteArray,
-        refererPath: String? = null
-    ): HttpResult = executeWithFallback(baseUrl, path, "POST", contentType, body, refererPath, preferRawSocket = false)
+        refererPath: String? = null,
+        allowRetry: Boolean = false
+    ): HttpResult = executeWithFallback(
+        baseUrl = baseUrl,
+        path = path,
+        method = "POST",
+        contentType = contentType,
+        body = body,
+        refererPath = refererPath,
+        preferRawSocket = false,
+        allowRetry = allowRetry
+    )
 
     fun postMultipartFile(
         baseUrl: String,
@@ -153,7 +184,8 @@ class LocalHttpClient(
         fileName: String,
         fileBytes: ByteArray,
         extraFields: Map<String, String> = emptyMap(),
-        refererPath: String? = null
+        refererPath: String? = null,
+        allowRetry: Boolean = false
     ): HttpResult {
         val boundary = "----RouterManagerBoundary7e2a"
         val out = ByteArrayOutputStream()
@@ -177,7 +209,8 @@ class LocalHttpClient(
             contentType = "multipart/form-data; boundary=$boundary",
             body = out.toByteArray(),
             refererPath = refererPath,
-            preferRawSocket = false
+            preferRawSocket = false,
+            allowRetry = allowRetry
         )
     }
 
@@ -188,14 +221,15 @@ class LocalHttpClient(
         contentType: String?,
         body: ByteArray?,
         refererPath: String?,
-        preferRawSocket: Boolean
+        preferRawSocket: Boolean,
+        allowRetry: Boolean
     ): HttpResult {
         val normalizedBase = baseUrl.trimEnd('/')
         val normalizedPath = if (path.startsWith("/")) path else "/$path"
         val fullUrl = "$normalizedBase$normalizedPath"
 
         val url = try {
-            URL(fullUrl)
+            URI(fullUrl).toURL()
         } catch (_: Exception) {
             return HttpResult.Err(RouterError.InvalidInput("عنوان المودم غير صالح: $baseUrl"))
         }
@@ -210,6 +244,23 @@ class LocalHttpClient(
         val referer = refererPath?.let {
             val rp = if (it.startsWith("/")) it else "/$it"
             "$normalizedBase$rp"
+        }
+
+        // Strict single-attempt execution for mutating POST commands: NEVER auto-retry writes.
+        if (!allowRetry) {
+            return if (preferRawSocket && url.protocol == "http") {
+                val res = executeRawSocket(url, normalizedPath, method, contentType, body, referer, attempt = 1)
+                if (res is HttpResult.Err) {
+                    recordDiagnosticNote(method, normalizedPath, "no-retry on mutating request")
+                }
+                res
+            } else {
+                val res = executeUrlConnection(url, normalizedPath, method, contentType, body, referer, attempt = 1)
+                if (res is HttpResult.Err) {
+                    recordDiagnosticNote(method, normalizedPath, "no-retry on mutating request")
+                }
+                res
+            }
         }
 
         var attempt = 0
@@ -699,7 +750,7 @@ class LocalHttpClient(
     companion object {
         private const val MAX_RESPONSE_BYTES = 4 * 1024 * 1024
         private const val MAX_HEADER_BYTES = 64 * 1024
-        private const val USER_AGENT = "RouterManager/0.2.1 (Android; LocalOnly)"
+        private const val USER_AGENT = "RouterManager/0.2.2 (Android; LocalOnly)"
         private val IPV4_REGEX = Regex("^(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})$")
         private const val BASE64_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 

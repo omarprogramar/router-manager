@@ -96,6 +96,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
+                android:tag="btn_primary"
                 android:text="تطبيق إعدادات الأمان وجدار الحماية" />
         </LinearLayout>
 
@@ -178,6 +179,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
+                android:tag="btn_primary"
                 android:text="@string/btn_backup_now" />
 
             <LinearLayout

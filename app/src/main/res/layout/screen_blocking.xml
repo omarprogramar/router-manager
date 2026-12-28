@@ -19,6 +19,7 @@
             android:background="@drawable/bg_banner_warn"
             android:lineSpacingExtra="3dp"
             android:padding="12dp"
+            android:tag="banner_warn"
             android:textColor="@color/warn_text"
             android:textSize="12sp"
             android:textStyle="bold" />
@@ -157,6 +158,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
+                android:tag="btn_primary"
                 android:text="تطبيق قاعدة الحظر" />
         </LinearLayout>
 
@@ -224,6 +226,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="6dp"
                     android:layout_weight="1"
+                    android:tag="btn_primary"
                     android:text="اختيار مرشّح عائلي" />
 
                 <Button

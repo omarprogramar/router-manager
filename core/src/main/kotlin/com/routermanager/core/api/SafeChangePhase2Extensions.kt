@@ -431,27 +431,97 @@ fun SafeChangeExecutor.applyContentBlockRule(
     }
 
     val write = adapter.saveContentBlockRule(rule, expanded)
-    if (write is AdapterResult.Failure) {
+    val writeErr = (write as? AdapterResult.Failure)?.error
+    if (writeErr != null) {
+        val dropped = writeErr is RouterError.StreamDropped || writeErr is RouterError.ConnectionTimeout
+        if (dropped) {
+            // Never auto-retry a mutating POST after a drop — do ONE read-only GET check first.
+            val check = adapter.getContentBlockRules()
+            val checkList = (check as? AdapterResult.Success)?.data
+            val confirmed = checkList != null && matchesBlockedRule(checkList, rule, expanded).allMatched
+            return AdapterResult.Success(
+                VerifiedChangeResult(
+                    applied = confirmed,
+                    verified = confirmed,
+                    backupRecord = backup,
+                    messageArabic = if (confirmed) {
+                        "انقطع الاتصال بعد الإرسال، لكن التحقق بالقراءة أكد أن قاعدة الحظر «${rule.label}» طُبّقت على المودم."
+                    } else {
+                        "انقطع الاتصال أثناء إرسال قاعدة الحظر ولم يُعد الإرسال تلقائيًا لتجنب التكرار. التحقق بالقراءة لم يُظهر القاعدة — افتح شاشة التشخيص وانسخ التقرير لعمور."
+                    }
+                )
+            )
+        }
         return AdapterResult.Success(
-            VerifiedChangeResult(false, false, backup, "حُفظت نسخة احتياطية لكن فشل تطبيق قاعدة الحظر: ${write.error.messageArabic}")
+            VerifiedChangeResult(false, false, backup, "حُفظت نسخة احتياطية لكن فشل تطبيق قاعدة الحظر: ${writeErr.messageArabic}")
         )
     }
 
     val verify = adapter.getContentBlockRules()
-    val matched = (verify as? AdapterResult.Success)?.data?.any {
-        it.label == rule.label || it.id == rule.id
-    } == true
+    if (verify is AdapterResult.Failure) {
+        return AdapterResult.Success(
+            VerifiedChangeResult(
+                applied = true,
+                verified = false,
+                backupRecord = backup,
+                messageArabic = "أُرسل طلب الحظر وحُفظت نسخة احتياطية، لكن تعذّرت إعادة قراءة القواعد للتحقق: ${verify.error.messageArabic}"
+            )
+        )
+    }
+
+    val actualRules = (verify as AdapterResult.Success).data
+    val status = matchesBlockedRule(actualRules, rule, expanded)
     return AdapterResult.Success(
         VerifiedChangeResult(
             applied = true,
-            verified = matched,
+            verified = status.allMatched,
             backupRecord = backup,
-            messageArabic = if (matched) {
-                "تم تطبيق قاعدة الحظر «${rule.label}» (${expanded.size} نطاق/رابط) والتحقق منها. تذكير: VPN أو DoH/DoT قد يتجاوز هذا المستوى على DSL-124."
-            } else {
-                "أُرسلت قاعدة الحظر لكن لم تتأكد عند إعادة القراءة. راجع المودم أو استعد النسخة الاحتياطية."
+            messageArabic = when {
+                status.allMatched ->
+                    "تم تطبيق قاعدة الحظر «${rule.label}» (${expanded.size} نطاق/رابط) وتأكد ظهورها فعليًا عند إعادة القراءة. تذكير: VPN أو DoH/DoT قد يتجاوز هذا المستوى على DSL-124."
+                status.matchedCount > 0 ->
+                    "تأكد ظهور ${status.matchedCount} من أصل ${expanded.size} نطاق فقط عند إعادة القراءة. راجع صفحة الحظر على المودم أو انسخ تقرير التشخيص."
+                else ->
+                    "أُرسل طلب الحظر لكن القاعدة لم تظهر فعليًا عند إعادة القراءة من المودم، لذا لم يُسجّل نجاحًا. افتح شاشة التشخيص وانسخ التقرير لعمور."
             }
         )
+    )
+}
+
+private data class RuleVerifyStatus(val allMatched: Boolean, val matchedCount: Int)
+
+private fun matchesBlockedRule(
+    actualRules: List<ContentBlockRule>,
+    requestedRule: ContentBlockRule,
+    expandedDomains: List<String>
+): RuleVerifyStatus {
+    // Structured rule match (ID + label both match, or exact rule ID matches)
+    val structuredMatch = actualRules.any {
+        (requestedRule.id.isNotBlank() && it.id == requestedRule.id) &&
+            (requestedRule.label.isBlank() || it.label == requestedRule.label)
+    }
+    if (structuredMatch) return RuleVerifyStatus(allMatched = true, matchedCount = expandedDomains.size)
+
+    // Real DSL-124 URL Block table match: verify actual domains appeared on the modem
+    val actualDomains = actualRules.flatMap { r ->
+        buildList {
+            addAll(r.customDomains)
+            if (r.label.contains(".")) add(r.label)
+            if (r.id.contains(".")) add(r.id)
+        }
+    }.map { it.trim().lowercase().removePrefix("http://").removePrefix("https://").removePrefix("www.").trimEnd('/') }
+        .toSet()
+
+    val normalizedRequested = expandedDomains.map {
+        it.trim().lowercase().removePrefix("http://").removePrefix("https://").removePrefix("www.").trimEnd('/')
+    }.distinct()
+
+    val matchedCount = normalizedRequested.count { req ->
+        actualDomains.contains(req) || actualDomains.any { act -> act == req.substringBefore("/") }
+    }
+    return RuleVerifyStatus(
+        allMatched = normalizedRequested.isNotEmpty() && matchedCount == normalizedRequested.size,
+        matchedCount = matchedCount
     )
 }
 
@@ -468,18 +538,44 @@ fun SafeChangeExecutor.removeContentBlockRule(
         is AdapterResult.Failure -> return b
     }
     val write = adapter.deleteContentBlockRule(ruleId)
-    if (write is AdapterResult.Failure) {
+    val writeErr = (write as? AdapterResult.Failure)?.error
+    if (writeErr != null) {
+        val dropped = writeErr is RouterError.StreamDropped || writeErr is RouterError.ConnectionTimeout
+        if (dropped) {
+            val check = (adapter.getContentBlockRules() as? AdapterResult.Success)?.data
+            val gone = check != null && check.none { it.id == ruleId || it.customDomains.any { d -> d.equals(ruleId, true) } }
+            return AdapterResult.Success(
+                VerifiedChangeResult(
+                    applied = gone,
+                    verified = gone,
+                    backupRecord = backup,
+                    messageArabic = if (gone) {
+                        "انقطع الاتصال بعد طلب الحذف، لكن إعادة القراءة أكدت إزالة قاعدة الحظر."
+                    } else {
+                        "انقطع الاتصال أثناء حذف قاعدة الحظر ولم يُعد الإرسال تلقائيًا. القاعدة ما زالت ظاهرة أو تعذّر التحقق."
+                    }
+                )
+            )
+        }
         return AdapterResult.Success(
-            VerifiedChangeResult(false, false, backup, "حُفظت نسخة احتياطية لكن فشل حذف قاعدة الحظر: ${write.error.messageArabic}")
+            VerifiedChangeResult(false, false, backup, "حُفظت نسخة احتياطية لكن فشل حذف قاعدة الحظر: ${writeErr.messageArabic}")
         )
     }
-    val gone = (adapter.getContentBlockRules() as? AdapterResult.Success)?.data?.none { it.id == ruleId } == true
+    val verify = adapter.getContentBlockRules()
+    if (verify is AdapterResult.Failure) {
+        return AdapterResult.Success(
+            VerifiedChangeResult(true, false, backup, "أُرسل حذف القاعدة لكن تعذّر التحقق بإعادة القراءة: ${verify.error.messageArabic}")
+        )
+    }
+    val gone = (verify as AdapterResult.Success).data.none {
+        it.id == ruleId || it.customDomains.any { d -> d.equals(ruleId, true) }
+    }
     return AdapterResult.Success(
         VerifiedChangeResult(
             applied = true,
             verified = gone,
             backupRecord = backup,
-            messageArabic = if (gone) "تم حذف قاعدة الحظر والتحقق من القائمة." else "أُرسل حذف القاعدة لكن ما زالت ظاهرة عند إعادة القراءة."
+            messageArabic = if (gone) "تم حذف قاعدة الحظر والتحقق من اختفائها من القائمة." else "أُرسل حذف القاعدة لكن ما زالت ظاهرة عند إعادة القراءة."
         )
     )
 }

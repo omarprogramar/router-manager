@@ -127,6 +127,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
+                android:tag="btn_primary"
                 android:text="حفظ إعدادات الواي فاي" />
         </LinearLayout>
 
@@ -300,6 +301,7 @@
                     style="@style/PrimaryButton"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:tag="btn_primary"
                     android:text="حفظ QoS" />
             </LinearLayout>
         </LinearLayout>
@@ -368,6 +370,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
+                android:tag="btn_danger"
                 android:text="إعادة تشغيل المودم الآن"
                 android:textColor="@color/danger_text" />
         </LinearLayout>

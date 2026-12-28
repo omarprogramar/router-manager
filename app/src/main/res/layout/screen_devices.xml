@@ -69,6 +69,7 @@
                 android:paddingTop="6dp"
                 android:paddingEnd="14dp"
                 android:paddingBottom="6dp"
+                android:tag="pill_ok"
                 android:text="الكل"
                 android:textColor="@color/primary"
                 android:textSize="12sp"
@@ -85,6 +86,7 @@
                 android:paddingTop="6dp"
                 android:paddingEnd="14dp"
                 android:paddingBottom="6dp"
+                android:tag="pill_warn"
                 android:text="ضيوف"
                 android:textColor="@color/warn_text"
                 android:textSize="12sp"
@@ -100,6 +102,7 @@
                 android:paddingTop="6dp"
                 android:paddingEnd="14dp"
                 android:paddingBottom="6dp"
+                android:tag="pill_danger"
                 android:text="محظور"
                 android:textColor="@color/danger_text"
                 android:textSize="12sp"
@@ -182,6 +185,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="40dp"
                     android:layout_marginStart="8dp"
+                    android:tag="btn_primary"
                     android:text="حفظ"
                     android:textSize="13sp" />
             </LinearLayout>
@@ -193,6 +197,7 @@
                 android:layout_marginTop="8dp"
                 android:background="@drawable/bg_banner_warn"
                 android:padding="8dp"
+                android:tag="banner_warn"
                 android:textColor="@color/warn_text"
                 android:textSize="12sp"
                 android:visibility="gone" />
