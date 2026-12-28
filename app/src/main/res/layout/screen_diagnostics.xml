@@ -9,7 +9,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="14dp">
+        android:padding="16dp">
 
         <LinearLayout
             style="@style/Card"
@@ -22,17 +22,16 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:tag="t_primary"
-                android:text="🩺 تشخيص الاتصال والنسخ الاحتياطي"
-                android:textColor="@color/text_primary"
+                android:text="التشخيص وتدقيق قدرات المودم"
                 android:textSize="16sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
+                android:layout_marginTop="6dp"
                 android:tag="t_muted"
-                android:text="يعرض آخر طلبات المودم ونتائجها لمساعدة عمور في حل الأعطال. لا يحتوي التقرير على كلمات مرور أو ملفات نسخ احتياطية."
+                android:text="يعرض جدول الميزات الفعلية المكتشفة وآخر طلبات المودم دون كلمات مرور أو نسخ احتياطية."
                 android:textSize="12sp" />
 
             <Button
@@ -40,9 +39,9 @@
                 style="@style/PrimaryButton"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
+                android:layout_marginTop="14dp"
                 android:tag="btn_primary"
-                android:text="📋 نسخ تقرير التشخيص" />
+                android:text="نسخ تقرير التشخيص" />
 
             <Button
                 android:id="@+id/btn_diag_discover_blocking"
@@ -50,7 +49,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:text="🔎 فحص قائمة المودم لصفحة الحظر (قراءة فقط)" />
+                android:text="إعادة فحص قدرات المودم (قراءة فقط)" />
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -88,7 +87,7 @@
             style="@style/Card"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
+            android:layout_marginTop="14dp"
             android:orientation="vertical"
             android:tag="card">
 
@@ -96,8 +95,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:tag="t_primary"
-                android:text="آخر طلبات المودم"
-                android:textColor="@color/text_primary"
+                android:text="تقرير التدقيق والطلبات"
                 android:textSize="14sp"
                 android:textStyle="bold" />
 

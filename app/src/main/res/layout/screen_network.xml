@@ -9,7 +9,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="14dp">
+        android:padding="16dp">
 
         <!-- 1. Wi-Fi Settings -->
         <LinearLayout
@@ -19,116 +19,47 @@
             android:orientation="vertical"
             android:tag="card">
 
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <TextView
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:tag="t_primary"
-                    android:text="📶 إعدادات الواي فاي"
-                    android:textColor="@color/text_primary"
-                    android:textSize="16sp"
-                    android:textStyle="bold" />
-
-                <Switch
-                    android:id="@+id/sw_wifi_enabled"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:checked="true" />
-            </LinearLayout>
-
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:tag="t_secondary"
-                android:text="اسم الشبكة (SSID)"
-                android:textSize="12sp"
+                android:tag="t_primary"
+                android:text="إعدادات الواي فاي"
+                android:textSize="16sp"
                 android:textStyle="bold" />
-
-            <EditText
-                android:id="@+id/et_wifi_ssid"
-                style="@style/InputField"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:hint="Home-WiFi"
-                android:tag="input"
-                android:textDirection="ltr" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:tag="t_secondary"
-                android:text="كلمة مرور الواي فاي (8 أحرف على الأقل)"
-                android:textSize="12sp"
-                android:textStyle="bold" />
-
-            <EditText
-                android:id="@+id/et_wifi_password"
-                style="@style/InputField"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:hint="••••••••"
-                android:inputType="textPassword"
-                android:tag="input"
-                android:textDirection="ltr" />
 
             <LinearLayout
+                android:id="@+id/wifi_controls"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
+                android:orientation="vertical">
 
-                <TextView
-                    android:layout_width="wrap_content"
+                <LinearLayout
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:tag="t_secondary"
-                    android:text="القناة (0=تلقائي، 1..13):"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+                    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:tag="t_secondary" android:text="تشغيل الواي فاي" android:textSize="13sp" />
+                    <Switch android:id="@+id/sw_wifi_enabled" android:layout_width="wrap_content" android:layout_height="wrap_content" android:checked="true" />
+                </LinearLayout>
 
-                <EditText
-                    android:id="@+id/et_wifi_channel"
-                    style="@style/InputField"
-                    android:layout_width="76dp"
-                    android:layout_height="42dp"
-                    android:layout_marginStart="8dp"
-                    android:gravity="center"
-                    android:inputType="number"
-                    android:tag="input"
-                    android:text="0"
-                    android:textDirection="ltr" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:tag="t_secondary" android:text="اسم الشبكة (SSID)" android:textSize="12sp" android:textStyle="bold" />
+                <EditText android:id="@+id/et_wifi_ssid" style="@style/InputField" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:hint="Home-WiFi" android:tag="input" android:textDirection="ltr" />
 
-                <View
-                    android:layout_width="0dp"
-                    android:layout_height="1dp"
-                    android:layout_weight="1" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:tag="t_secondary" android:text="كلمة مرور الواي فاي (8 أحرف على الأقل)" android:textSize="12sp" android:textStyle="bold" />
+                <EditText android:id="@+id/et_wifi_password" style="@style/InputField" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:hint="••••••••" android:inputType="textPassword" android:tag="input" android:textDirection="ltr" />
 
-                <CheckBox
-                    android:id="@+id/cb_wifi_hidden"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="إخفاء الشبكة"
-                    android:textSize="12sp" />
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:gravity="center_vertical" android:orientation="horizontal">
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:tag="t_secondary" android:text="القناة (0 تلقائي):" android:textSize="12sp" android:textStyle="bold" />
+                    <EditText android:id="@+id/et_wifi_channel" style="@style/InputField" android:layout_width="72dp" android:layout_height="42dp" android:layout_marginStart="8dp" android:gravity="center" android:inputType="number" android:tag="input" android:text="0" android:textDirection="ltr" />
+                    <View android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" />
+                    <CheckBox android:id="@+id/cb_wifi_hidden" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="إخفاء الشبكة" android:textSize="12sp" />
+                </LinearLayout>
+
+                <Button android:id="@+id/btn_wifi_apply" style="@style/PrimaryButton" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="14dp" android:tag="btn_primary" android:text="حفظ إعدادات الواي فاي" />
             </LinearLayout>
 
-            <Button
-                android:id="@+id/btn_wifi_apply"
-                style="@style/PrimaryButton"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:tag="btn_primary"
-                android:text="حفظ إعدادات الواي فاي" />
+            <TextView android:id="@+id/tv_wifi_unsupported" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:tag="t_muted" android:text="غير مدعوم على مودمك." android:textSize="12.5sp" android:visibility="gone" />
         </LinearLayout>
 
         <!-- 2. LAN & DHCP -->
@@ -136,243 +67,131 @@
             style="@style/Card"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
+            android:layout_marginTop="14dp"
             android:orientation="vertical"
             android:tag="card">
 
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <TextView
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:tag="t_primary"
-                    android:text="🌐 الشبكة المحلية وDHCP"
-                    android:textColor="@color/text_primary"
-                    android:textSize="16sp"
-                    android:textStyle="bold" />
-
-                <Switch
-                    android:id="@+id/sw_dhcp_enabled"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:checked="true" />
-            </LinearLayout>
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:tag="t_primary" android:text="الشبكة المحلية وDHCP" android:textSize="16sp" android:textStyle="bold" />
 
             <LinearLayout
+                android:id="@+id/dhcp_controls"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
-                android:orientation="horizontal">
+                android:orientation="vertical">
 
-                <EditText
-                    android:id="@+id/et_dhcp_start"
-                    style="@style/InputField"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginEnd="6dp"
-                    android:layout_weight="1"
-                    android:hint="192.168.1.2"
-                    android:tag="input"
-                    android:textDirection="ltr" />
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
+                    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:tag="t_secondary" android:text="تفعيل توزيع DHCP" android:textSize="13sp" />
+                    <Switch android:id="@+id/sw_dhcp_enabled" android:layout_width="wrap_content" android:layout_height="wrap_content" android:checked="true" />
+                </LinearLayout>
 
-                <EditText
-                    android:id="@+id/et_dhcp_end"
-                    style="@style/InputField"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="6dp"
-                    android:layout_weight="1"
-                    android:hint="192.168.1.254"
-                    android:tag="input"
-                    android:textDirection="ltr" />
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:orientation="horizontal">
+                    <EditText android:id="@+id/et_dhcp_start" style="@style/InputField" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginEnd="6dp" android:layout_weight="1" android:hint="192.168.1.2" android:tag="input" android:textDirection="ltr" />
+                    <EditText android:id="@+id/et_dhcp_end" style="@style/InputField" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="6dp" android:layout_weight="1" android:hint="192.168.1.254" android:tag="input" android:textDirection="ltr" />
+                </LinearLayout>
+
+                <EditText android:id="@+id/et_dhcp_lease" style="@style/InputField" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:hint="مدة الحجز بالدقائق (مثال: 1440)" android:inputType="number" android:tag="input" android:textDirection="ltr" />
+
+                <Button android:id="@+id/btn_dhcp_apply" style="@style/SecondaryButton" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:text="حفظ إعدادات DHCP" />
             </LinearLayout>
 
-            <EditText
-                android:id="@+id/et_dhcp_lease"
-                style="@style/InputField"
+            <TextView android:id="@+id/tv_dhcp_unsupported" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:tag="t_muted" android:text="غير مدعوم على مودمك." android:textSize="12.5sp" android:visibility="gone" />
+
+            <LinearLayout
+                android:id="@+id/static_leases_section"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:orientation="vertical">
+
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:tag="t_primary" android:text="حجز IP ثابت للأجهزة" android:textSize="14sp" android:textStyle="bold" />
+                <LinearLayout android:id="@+id/static_leases_container" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:orientation="vertical" />
+                <Button android:id="@+id/btn_add_static_lease" style="@style/SecondaryButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:text="+ حجز IP لجهاز" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- 3. QoS Priority -->
+        <LinearLayout
+            style="@style/Card"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:orientation="vertical"
+            android:tag="card">
+
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:tag="t_primary" android:text="أولوية حركة المرور (QoS)" android:textSize="16sp" android:textStyle="bold" />
+
+            <LinearLayout
+                android:id="@+id/qos_controls"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:hint="مدة الحجز بالدقائق (مثال: 1440)"
-                android:inputType="number"
-                android:tag="input"
-                android:textDirection="ltr" />
+                android:orientation="vertical">
 
-            <Button
-                android:id="@+id/btn_dhcp_apply"
-                style="@style/SecondaryButton"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:text="حفظ إعدادات DHCP" />
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
+                    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:tag="t_muted" android:text="أولوية وليست تحديد سرعة رقمي بالـ Mbps." android:textSize="11.5sp" />
+                    <Switch android:id="@+id/sw_qos_enabled" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                </LinearLayout>
 
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:tag="t_primary"
-                android:text="حجز IP ثابت للأجهزة"
-                android:textSize="14sp"
-                android:textStyle="bold" />
+                <LinearLayout android:id="@+id/qos_rules_container" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:orientation="vertical" />
 
-            <LinearLayout
-                android:id="@+id/static_leases_container"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:orientation="vertical" />
-
-            <Button
-                android:id="@+id/btn_add_static_lease"
-                style="@style/SecondaryButton"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:text="+ حجز IP لجهاز" />
-        </LinearLayout>
-
-        <!-- 3. Control: QoS + Schedules + Reboot -->
-        <LinearLayout
-            style="@style/Card"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:orientation="vertical"
-            android:tag="card">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <TextView
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:tag="t_primary"
-                    android:text="⚡ أولوية حركة المرور (QoS)"
-                    android:textSize="16sp"
-                    android:textStyle="bold" />
-
-                <Switch
-                    android:id="@+id/sw_qos_enabled"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content" />
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:orientation="horizontal">
+                    <Button android:id="@+id/btn_qos_add_rule" style="@style/SecondaryButton" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginEnd="6dp" android:layout_weight="1" android:text="+ أولوية لجهاز" />
+                    <Button android:id="@+id/btn_qos_apply" style="@style/PrimaryButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:tag="btn_primary" android:text="حفظ QoS" />
+                </LinearLayout>
             </LinearLayout>
 
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:tag="t_muted"
-                android:text="ملاحظة صادقة: يدعم DSL-124 أولوية حركة المرور (عالية/متوسطة/منخفضة) وليس تحديد سرعة رقمي بالـ Mbps."
-                android:textSize="11sp" />
+            <TextView android:id="@+id/tv_qos_unsupported" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:tag="t_muted" android:text="غير مدعوم على مودمك." android:textSize="12.5sp" android:visibility="gone" />
+        </LinearLayout>
+
+        <!-- 4. Schedules -->
+        <LinearLayout
+            style="@style/Card"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:orientation="vertical"
+            android:tag="card">
+
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:tag="t_primary" android:text="جداول الوقت لكل جهاز" android:textSize="16sp" android:textStyle="bold" />
 
             <LinearLayout
-                android:id="@+id/qos_rules_container"
+                android:id="@+id/schedules_controls"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
-                android:orientation="vertical" />
+                android:orientation="vertical">
 
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:orientation="horizontal">
-
-                <Button
-                    android:id="@+id/btn_qos_add_rule"
-                    style="@style/SecondaryButton"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginEnd="6dp"
-                    android:layout_weight="1"
-                    android:text="+ أولوية لجهاز" />
-
-                <Button
-                    android:id="@+id/btn_qos_apply"
-                    style="@style/PrimaryButton"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:tag="btn_primary"
-                    android:text="حفظ QoS" />
+                <LinearLayout android:id="@+id/schedules_container" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" />
+                <Button android:id="@+id/btn_add_schedule" style="@style/SecondaryButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:text="+ إضافة جدول وقت" />
             </LinearLayout>
+
+            <TextView android:id="@+id/tv_schedules_unsupported" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:tag="t_muted" android:text="غير مدعوم على مودمك." android:textSize="12.5sp" android:visibility="gone" />
         </LinearLayout>
 
-        <!-- Schedules -->
+        <!-- 5. Reboot -->
         <LinearLayout
             style="@style/Card"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
+            android:layout_marginTop="14dp"
             android:orientation="vertical"
             android:tag="card">
 
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:tag="t_primary"
-                android:text="🕒 جداول الوقت لكل جهاز"
-                android:textSize="16sp"
-                android:textStyle="bold" />
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:tag="t_primary" android:text="إعادة تشغيل المودم" android:textSize="15.5sp" android:textStyle="bold" />
 
             <LinearLayout
-                android:id="@+id/schedules_container"
+                android:id="@+id/reboot_controls"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
-                android:orientation="vertical" />
+                android:orientation="vertical">
 
-            <Button
-                android:id="@+id/btn_add_schedule"
-                style="@style/SecondaryButton"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:text="+ إضافة جدول وقت" />
-        </LinearLayout>
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:tag="t_muted" android:text="ينقطع الاتصال نحو دقيقة. تُحفظ نسخة احتياطية قبل التنفيذ." android:textSize="12sp" />
+                <Button android:id="@+id/btn_reboot_modem" style="@style/SecondaryButton" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:tag="btn_danger" android:text="إعادة تشغيل المودم" />
+            </LinearLayout>
 
-        <!-- Reboot -->
-        <LinearLayout
-            style="@style/Card"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:orientation="vertical"
-            android:tag="card">
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:tag="t_primary"
-                android:text="🔄 إعادة تشغيل المودم"
-                android:textSize="15sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:tag="t_muted"
-                android:text="ينقطع الاتصال لحوالي دقيقة. تُحفظ نسخة احتياطية قبل الإرسال."
-                android:textSize="12sp" />
-
-            <Button
-                android:id="@+id/btn_reboot_modem"
-                style="@style/SecondaryButton"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:tag="btn_danger"
-                android:text="إعادة تشغيل المودم الآن"
-                android:textColor="@color/danger_text" />
+            <TextView android:id="@+id/tv_reboot_unsupported" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:tag="t_muted" android:text="غير مدعوم على مودمك." android:textSize="12.5sp" android:visibility="gone" />
         </LinearLayout>
     </LinearLayout>
 </ScrollView>

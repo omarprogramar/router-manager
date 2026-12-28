@@ -9,15 +9,14 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="14dp">
+        android:padding="16dp">
 
-        <!-- New Device Alert Card (shown dynamically when an unknown MAC connects) -->
+        <!-- New Device Alert Card (only visible when an unknown MAC actually connects) -->
         <LinearLayout
             android:id="@+id/card_new_device_alert"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="12dp"
-            android:background="@drawable/bg_banner_warn"
+            android:layout_marginBottom="14dp"
             android:orientation="vertical"
             android:padding="14dp"
             android:tag="banner_warn"
@@ -28,7 +27,6 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:tag="t_warn"
-                android:textColor="@color/warn_text"
                 android:textSize="13sp"
                 android:textStyle="bold" />
 
@@ -46,8 +44,7 @@
                     android:layout_marginEnd="6dp"
                     android:layout_weight="1"
                     android:tag="btn_danger"
-                    android:text="منع فورًا"
-                    android:textColor="@color/danger_text" />
+                    android:text="منع" />
 
                 <Button
                     android:id="@+id/btn_new_device_allow"
@@ -56,11 +53,11 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:tag="btn_ok"
-                    android:text="اعتماده كمعروف" />
+                    android:text="اعتماد كمعروف" />
             </LinearLayout>
         </LinearLayout>
 
-        <!-- Live Modem Status Card -->
+        <!-- Hero Modem Status Card -->
         <LinearLayout
             style="@style/Card"
             android:layout_width="match_parent"
@@ -81,7 +78,6 @@
                     android:layout_weight="1"
                     android:tag="t_primary"
                     android:text="D-Link DSL-124"
-                    android:textColor="@color/text_primary"
                     android:textSize="18sp"
                     android:textStyle="bold" />
 
@@ -89,16 +85,13 @@
                     android:id="@+id/tv_home_badge"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:background="@drawable/bg_pill"
-                    android:backgroundTint="@color/ok_bg"
-                    android:paddingStart="10dp"
+                    android:paddingStart="11dp"
                     android:paddingTop="4dp"
-                    android:paddingEnd="10dp"
+                    android:paddingEnd="11dp"
                     android:paddingBottom="4dp"
                     android:tag="pill_ok"
                     android:text="متصل"
-                    android:textColor="@color/ok_text"
-                    android:textSize="12sp"
+                    android:textSize="11.5sp"
                     android:textStyle="bold" />
             </LinearLayout>
 
@@ -107,15 +100,14 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
-                android:lineSpacingExtra="4dp"
+                android:lineSpacingExtra="5dp"
                 android:tag="t_secondary"
-                android:textColor="@color/text_secondary"
                 android:textSize="13sp" />
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
+                android:layout_marginTop="14dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
@@ -123,8 +115,9 @@
                     android:id="@+id/btn_home_refresh"
                     style="@style/SecondaryButton"
                     android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/btn_refresh" />
+                    android:layout_height="40dp"
+                    android:text="@string/btn_refresh"
+                    android:textSize="13sp" />
 
                 <View
                     android:layout_width="0dp"
@@ -135,9 +128,8 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="6dp"
-                    android:tag="t_secondary"
-                    android:text="تحديث تلقائي (15 ث)"
-                    android:textColor="@color/text_secondary"
+                    android:tag="t_muted"
+                    android:text="تحديث تلقائي"
                     android:textSize="12sp" />
 
                 <Switch
@@ -148,18 +140,18 @@
             </LinearLayout>
         </LinearLayout>
 
-        <!-- KPI Row -->
+        <!-- Airy KPI Row -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
+            android:layout_marginTop="14dp"
             android:orientation="horizontal">
 
             <LinearLayout
                 style="@style/Card"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginEnd="5dp"
+                android:layout_marginEnd="6dp"
                 android:layout_weight="1"
                 android:gravity="center"
                 android:orientation="vertical"
@@ -171,25 +163,24 @@
                     android:layout_height="wrap_content"
                     android:tag="t_accent"
                     android:text="0"
-                    android:textColor="@color/primary"
                     android:textSize="26sp"
                     android:textStyle="bold" />
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
                     android:tag="t_muted"
-                    android:text="متصلة الآن"
-                    android:textColor="@color/text_muted"
-                    android:textSize="11sp" />
+                    android:text="متصل"
+                    android:textSize="11.5sp" />
             </LinearLayout>
 
             <LinearLayout
                 style="@style/Card"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="5dp"
-                android:layout_marginEnd="5dp"
+                android:layout_marginStart="4dp"
+                android:layout_marginEnd="4dp"
                 android:layout_weight="1"
                 android:gravity="center"
                 android:orientation="vertical"
@@ -201,24 +192,23 @@
                     android:layout_height="wrap_content"
                     android:tag="t_danger"
                     android:text="0"
-                    android:textColor="@color/danger_text"
                     android:textSize="26sp"
                     android:textStyle="bold" />
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
                     android:tag="t_muted"
-                    android:text="محظورة"
-                    android:textColor="@color/text_muted"
-                    android:textSize="11sp" />
+                    android:text="محظور"
+                    android:textSize="11.5sp" />
             </LinearLayout>
 
             <LinearLayout
                 style="@style/Card"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="5dp"
+                android:layout_marginStart="6dp"
                 android:layout_weight="1"
                 android:gravity="center"
                 android:orientation="vertical"
@@ -229,9 +219,8 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:tag="t_primary"
-                    android:text="مفتوح"
-                    android:textColor="@color/text_primary"
-                    android:textSize="19sp"
+                    android:text="—"
+                    android:textSize="22sp"
                     android:textStyle="bold" />
 
                 <TextView
@@ -240,60 +229,86 @@
                     android:layout_marginTop="4dp"
                     android:tag="t_muted"
                     android:text="حد العدد"
-                    android:textColor="@color/text_muted"
-                    android:textSize="11sp" />
+                    android:textSize="11.5sp" />
             </LinearLayout>
         </LinearLayout>
 
-        <!-- 2x2 Quick Shortcuts -->
+        <!-- Clean 2x2 Quick Shortcuts -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
+            android:layout_marginTop="14dp"
             android:orientation="horizontal">
 
             <Button
                 android:id="@+id/btn_shortcut_devices"
                 style="@style/SecondaryButton"
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginEnd="5dp"
+                android:layout_height="48dp"
+                android:layout_marginEnd="6dp"
                 android:layout_weight="1"
-                android:text="📱 الأجهزة والحد" />
+                android:text="الأجهزة" />
 
             <Button
                 android:id="@+id/btn_shortcut_network"
                 style="@style/SecondaryButton"
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="5dp"
+                android:layout_height="48dp"
+                android:layout_marginStart="6dp"
                 android:layout_weight="1"
-                android:text="📶 الواي فاي وDHCP" />
+                android:text="الشبكة" />
         </LinearLayout>
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
+            android:layout_marginTop="10dp"
             android:orientation="horizontal">
 
             <Button
                 android:id="@+id/btn_shortcut_blocking"
                 style="@style/SecondaryButton"
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginEnd="5dp"
+                android:layout_height="48dp"
+                android:layout_marginEnd="6dp"
                 android:layout_weight="1"
-                android:text="🚫 حظر الفئات والمواقع" />
+                android:text="الحماية وDNS" />
 
             <Button
                 android:id="@+id/btn_shortcut_backup"
                 style="@style/SecondaryButton"
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="5dp"
+                android:layout_height="48dp"
+                android:layout_marginStart="6dp"
                 android:layout_weight="1"
-                android:text="🛡️ الأمان والنسخ" />
+                android:text="النسخ والأمان" />
+        </LinearLayout>
+
+        <!-- Compact Modem Audit Summary -->
+        <LinearLayout
+            style="@style/Card"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:orientation="vertical"
+            android:tag="card">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:tag="t_primary"
+                android:text="ملخص قدرات مودمك"
+                android:textSize="14.5sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tv_home_capabilities"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:lineSpacingExtra="4dp"
+                android:tag="t_secondary"
+                android:textSize="12.5sp" />
         </LinearLayout>
 
         <!-- Recent Event Log Preview -->
@@ -301,7 +316,7 @@
             style="@style/Card"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
+            android:layout_marginTop="14dp"
             android:orientation="vertical"
             android:tag="card">
 
@@ -310,8 +325,7 @@
                 android:layout_height="wrap_content"
                 android:tag="t_primary"
                 android:text="آخر الأحداث"
-                android:textColor="@color/text_primary"
-                android:textSize="14sp"
+                android:textSize="14.5sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -322,36 +336,6 @@
                 android:lineSpacingExtra="4dp"
                 android:tag="t_secondary"
                 android:text="لا توجد أحداث مسجلة بعد."
-                android:textColor="@color/text_secondary"
-                android:textSize="12sp" />
-        </LinearLayout>
-
-        <!-- Honest Capability Disclosure Card -->
-        <LinearLayout
-            style="@style/Card"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:orientation="vertical"
-            android:tag="card">
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:tag="t_primary"
-                android:text="حدود المودم بصراحة"
-                android:textColor="@color/text_primary"
-                android:textSize="14sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/tv_home_capabilities"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:lineSpacingExtra="4dp"
-                android:tag="t_secondary"
-                android:textColor="@color/text_secondary"
                 android:textSize="12sp" />
         </LinearLayout>
     </LinearLayout>

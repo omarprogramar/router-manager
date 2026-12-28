@@ -2,6 +2,12 @@
 <html>
 <head><title>Static DHCP Leases</title></head>
 <body>
+  <form method="POST" action="/submit.htm">
+    <input type="text" name="mac" value="">
+    <input type="text" name="ip" value="">
+    <input type="text" name="label" value="">
+    <input type="submit" name="submit.htm?dhcpd_static.htm" value="Add">
+  </form>
   <table>
     <tr><th>MAC</th><th>IP</th><th>Label</th></tr>
     __ROWS__

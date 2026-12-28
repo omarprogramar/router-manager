@@ -9,7 +9,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="14dp">
+        android:padding="16dp">
 
         <!-- Security Services & Firewall Card -->
         <LinearLayout
@@ -23,81 +23,90 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:tag="t_primary"
-                android:text="🛡️ خدمات الأمان وجدار الحماية"
+                android:text="خدمات الأمان وجدار الحماية"
                 android:textSize="16sp"
                 android:textStyle="bold" />
 
-            <TextView
-                android:id="@+id/tv_security_warnings"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:lineSpacingExtra="4dp"
-                android:tag="t_secondary"
-                android:textSize="12sp" />
-
             <LinearLayout
+                android:id="@+id/sec_services_controls"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:orientation="horizontal">
-                <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:tag="t_primary" android:text="Telnet (يُنصح بتعطيله)" android:textSize="13sp" />
-                <Switch android:id="@+id/sw_sec_telnet" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/tv_security_warnings"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:lineSpacingExtra="3dp"
+                    android:tag="t_secondary"
+                    android:textSize="12sp" />
+
+                <LinearLayout
+                    android:id="@+id/group_sec_acl"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="vertical">
+
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:gravity="center_vertical" android:orientation="horizontal">
+                        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:tag="t_primary" android:text="Telnet" android:textSize="13.5sp" />
+                        <Switch android:id="@+id/sw_sec_telnet" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                    </LinearLayout>
+
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:gravity="center_vertical" android:orientation="horizontal">
+                        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:tag="t_primary" android:text="SNMP" android:textSize="13.5sp" />
+                        <Switch android:id="@+id/sw_sec_snmp" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                    </LinearLayout>
+
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:gravity="center_vertical" android:orientation="horizontal">
+                        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:tag="t_primary" android:text="UPnP" android:textSize="13.5sp" />
+                        <Switch android:id="@+id/sw_sec_upnp" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                    </LinearLayout>
+
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:gravity="center_vertical" android:orientation="horizontal">
+                        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:tag="t_primary" android:text="الإدارة عن بُعد (Remote Web)" android:textSize="13.5sp" />
+                        <Switch android:id="@+id/sw_sec_remote_web" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/group_sec_dos"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:orientation="vertical">
+
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:gravity="center_vertical" android:orientation="horizontal">
+                        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:tag="t_primary" android:text="جدار الحماية SPI" android:textSize="13.5sp" />
+                        <Switch android:id="@+id/sw_sec_spi" android:layout_width="wrap_content" android:layout_height="wrap_content" android:checked="true" />
+                    </LinearLayout>
+
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:gravity="center_vertical" android:orientation="horizontal">
+                        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:tag="t_primary" android:text="حماية DoS" android:textSize="13.5sp" />
+                        <Switch android:id="@+id/sw_sec_dos" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <Button
+                    android:id="@+id/btn_sec_apply"
+                    style="@style/PrimaryButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp"
+                    android:tag="btn_primary"
+                    android:text="تطبيق إعدادات الأمان" />
             </LinearLayout>
 
-            <LinearLayout
+            <TextView
+                android:id="@+id/tv_sec_services_unsupported"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
-                android:orientation="horizontal">
-                <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:tag="t_primary" android:text="SNMP (يُنصح بتعطيله)" android:textSize="13sp" />
-                <Switch android:id="@+id/sw_sec_snmp" android:layout_width="wrap_content" android:layout_height="wrap_content" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:orientation="horizontal">
-                <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:tag="t_primary" android:text="UPnP (يُنصح بتعطيله)" android:textSize="13sp" />
-                <Switch android:id="@+id/sw_sec_upnp" android:layout_width="wrap_content" android:layout_height="wrap_content" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:orientation="horizontal">
-                <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:tag="t_primary" android:text="الإدارة عن بُعد (Remote Web)" android:textSize="13sp" />
-                <Switch android:id="@+id/sw_sec_remote_web" android:layout_width="wrap_content" android:layout_height="wrap_content" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:orientation="horizontal">
-                <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:tag="t_primary" android:text="جدار الحماية SPI" android:textSize="13sp" />
-                <Switch android:id="@+id/sw_sec_spi" android:layout_width="wrap_content" android:layout_height="wrap_content" android:checked="true" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:orientation="horizontal">
-                <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:tag="t_primary" android:text="حماية DoS" android:textSize="13sp" />
-                <Switch android:id="@+id/sw_sec_dos" android:layout_width="wrap_content" android:layout_height="wrap_content" />
-            </LinearLayout>
-
-            <Button
-                android:id="@+id/btn_sec_apply"
-                style="@style/PrimaryButton"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:tag="btn_primary"
-                android:text="تطبيق إعدادات الأمان وجدار الحماية" />
+                android:tag="t_muted"
+                android:text="غير مدعوم على مودمك."
+                android:textSize="12.5sp"
+                android:visibility="gone" />
         </LinearLayout>
 
         <!-- Admin Password Change Card -->
@@ -105,7 +114,7 @@
             style="@style/Card"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
+            android:layout_marginTop="14dp"
             android:orientation="vertical"
             android:tag="card">
 
@@ -113,47 +122,64 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:tag="t_primary"
-                android:text="🔑 تغيير كلمة مرور إدارة المودم"
-                android:textSize="15sp"
+                android:text="كلمة مرور إدارة المودم"
+                android:textSize="15.5sp"
                 android:textStyle="bold" />
 
-            <EditText
-                android:id="@+id/et_admin_old_pass"
-                style="@style/InputField"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:hint="كلمة المرور الحالية"
-                android:inputType="textPassword"
-                android:tag="input"
-                android:textDirection="ltr" />
-
-            <EditText
-                android:id="@+id/et_admin_new_pass"
-                style="@style/InputField"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:hint="كلمة المرور الجديدة (6 أحرف فأكثر)"
-                android:inputType="textPassword"
-                android:tag="input"
-                android:textDirection="ltr" />
-
-            <Button
-                android:id="@+id/btn_admin_pass_apply"
-                style="@style/SecondaryButton"
+            <LinearLayout
+                android:id="@+id/admin_pass_controls"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
-                android:text="تغيير كلمة مرور الإدارة" />
+                android:orientation="vertical">
+
+                <EditText
+                    android:id="@+id/et_admin_old_pass"
+                    style="@style/InputField"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:hint="كلمة المرور الحالية"
+                    android:inputType="textPassword"
+                    android:tag="input"
+                    android:textDirection="ltr" />
+
+                <EditText
+                    android:id="@+id/et_admin_new_pass"
+                    style="@style/InputField"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:hint="كلمة المرور الجديدة (6 أحرف فأكثر)"
+                    android:inputType="textPassword"
+                    android:tag="input"
+                    android:textDirection="ltr" />
+
+                <Button
+                    android:id="@+id/btn_admin_pass_apply"
+                    style="@style/SecondaryButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:text="تغيير كلمة مرور الإدارة" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/tv_admin_pass_unsupported"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:tag="t_muted"
+                android:text="غير مدعوم على مودمك."
+                android:textSize="12.5sp"
+                android:visibility="gone" />
         </LinearLayout>
 
-        <!-- Backups Card -->
+        <!-- Backups Card (confirmed working on real DSL-124 ME_1.00) -->
         <LinearLayout
             style="@style/Card"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
+            android:layout_marginTop="14dp"
             android:orientation="vertical"
             android:tag="card">
 
@@ -161,7 +187,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:tag="t_primary"
-                android:text="💾 النسخ الاحتياطي والاستعادة"
+                android:text="النسخ الاحتياطي"
                 android:textSize="16sp"
                 android:textStyle="bold" />
 
@@ -170,7 +196,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
                 android:tag="t_muted"
-                android:text="تُحفظ النسخ في ذاكرة التطبيق الخاصة على جوالك فقط. لا يلمس التطبيق PPPoE/WAN ولا تحديث النظام."
+                android:text="تُحفظ النسخ محليًا على جوالك فقط قبل أي تغيير."
                 android:textSize="12sp" />
 
             <Button
@@ -178,7 +204,7 @@
                 style="@style/PrimaryButton"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
+                android:layout_marginTop="12dp"
                 android:tag="btn_primary"
                 android:text="@string/btn_backup_now" />
 
@@ -186,7 +212,7 @@
                 android:id="@+id/backups_list_container"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
+                android:layout_marginTop="12dp"
                 android:orientation="vertical" />
 
             <Button
@@ -195,7 +221,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
-                android:text="🩺 فتح شاشة التشخيص ونسخ التقرير" />
+                android:text="التشخيص وتدقيق قدرات المودم" />
         </LinearLayout>
 
         <!-- Event Log Card -->
@@ -203,7 +229,7 @@
             style="@style/Card"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
+            android:layout_marginTop="14dp"
             android:orientation="vertical"
             android:tag="card">
 
@@ -218,7 +244,7 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:tag="t_primary"
-                    android:text="📋 سجل الأحداث المحلي"
+                    android:text="سجل الأحداث المحلي"
                     android:textSize="15sp"
                     android:textStyle="bold" />
 

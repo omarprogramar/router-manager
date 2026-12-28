@@ -192,7 +192,50 @@ class DLinkDsl124AdapterTest {
             }
         }
 
+        server.createContext("/menu.htm") { ex ->
+            callLog.add("GET /menu.htm")
+            if (!isAuthenticated(ex)) {
+                sendText(ex, 401, fixture("login_error.htm"))
+                return@createContext
+            }
+            sendText(
+                ex,
+                200,
+                """
+                <html><body>
+                  <a href="/status.htm">Device Info</a>
+                  <a href="/wlstatbl.htm">Wireless Clients</a>
+                  <a href="/dhcptbl.htm">DHCP Clients</a>
+                  <a href="/wladvanced.htm">Client Limit</a>
+                  <a href="/fw-macfilter.htm">MAC Filter</a>
+                  <a href="/acl.htm">ACL</a>
+                  <a href="/saveconf.htm">Backup</a>
+                  <a href="/restore.htm">Restore</a>
+                </body></html>
+                """.trimIndent()
+            )
+        }
+
+        server.createContext("/saveconf.htm") { ex ->
+            callLog.add("GET /saveconf.htm")
+            if (!isAuthenticated(ex)) return@createContext sendText(ex, 401, "Unauthorized")
+            sendText(
+                ex,
+                200,
+                """<html><body><form method="POST" action="/submit.htm"><input type="submit" name="submit.htm?saveconf.htm" value="Back Settings"></form></body></html>"""
+            )
+        }
+
         server.createContext("/restore.htm") { ex ->
+            if (ex.requestMethod.equals("GET", ignoreCase = true)) {
+                if (!isAuthenticated(ex)) return@createContext sendText(ex, 401, "Unauthorized")
+                sendText(
+                    ex,
+                    200,
+                    """<html><body><form method="POST" enctype="multipart/form-data" action="/restore.htm"><input type="file" name="binary"><input type="submit" name="submit.htm?restore.htm" value="Restore Settings"></form></body></html>"""
+                )
+                return@createContext
+            }
             callLog.add("POST /restore.htm")
             if (!isAuthenticated(ex)) {
                 sendText(ex, 401, "Unauthorized")

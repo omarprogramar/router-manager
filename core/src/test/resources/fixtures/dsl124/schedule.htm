@@ -2,6 +2,12 @@
 <html>
 <head><title>Schedules</title></head>
 <body>
+  <form method="POST" action="/submit.htm">
+    <input type="text" name="targetMac" value="">
+    <input type="text" name="startTime" value="">
+    <input type="text" name="endTime" value="">
+    <input type="submit" name="submit.htm?schedule.htm" value="Save">
+  </form>
   <table>
     <tr><th>ID</th><th>Label</th><th>MAC</th><th>Days</th><th>Start</th><th>End</th><th>Enabled</th></tr>
     __ROWS__

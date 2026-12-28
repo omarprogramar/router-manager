@@ -127,10 +127,13 @@ class DLinkDsl124Phase2Test {
             if (!isAuthed(ex)) return@createContext sendText(ex, 401, "Unauthorized")
             val html = """
                 <html><body>
-                  <input type="checkbox" name="telnet_en" ${if (telnetEn) "checked" else ""}>
-                  <input type="checkbox" name="snmp_en" ${if (snmpEn) "checked" else ""}>
-                  <input type="checkbox" name="upnp_en" ${if (upnpEn) "checked" else ""}>
-                  <input type="checkbox" name="wan_http_en" ${if (remoteWebEn) "checked" else ""}>
+                  <form method="POST" action="/submit.htm">
+                    <input type="checkbox" name="telnet_en" ${if (telnetEn) "checked" else ""}>
+                    <input type="checkbox" name="snmp_en" ${if (snmpEn) "checked" else ""}>
+                    <input type="checkbox" name="upnp_en" ${if (upnpEn) "checked" else ""}>
+                    <input type="checkbox" name="wan_http_en" ${if (remoteWebEn) "checked" else ""}>
+                    <input type="submit" name="submit.htm?acl.htm" value="Save Changes">
+                  </form>
                 </body></html>
             """.trimIndent()
             sendText(ex, 200, html)
@@ -178,7 +181,34 @@ class DLinkDsl124Phase2Test {
         }
         server.createContext("/menu.htm") { ex ->
             if (!isAuthed(ex)) return@createContext sendText(ex, 401, "Unauthorized")
-            sendText(ex, 200, "<html><body><a href=\"/urlfilter.htm\">URL Block</a></body></html>")
+            sendText(
+                ex,
+                200,
+                """
+                <html><body>
+                  <a href="/wlbasic.htm">Wi-Fi</a>
+                  <a href="/wlwpa.htm">Wi-Fi Security</a>
+                  <a href="/acl.htm">ACL</a>
+                  <a href="/dos.htm">Firewall</a>
+                  <a href="/dhcpd.htm">DHCP</a>
+                  <a href="/dhcpd_static.htm">Static Leases</a>
+                  <a href="/schedule.htm">Schedules</a>
+                  <a href="/qos.htm">QoS</a>
+                  <a href="/urlfilter.htm">URL Block</a>
+                  <a href="/password.htm">Password</a>
+                  <a href="/reboot.htm">Reboot</a>
+                  <a href="/saveconf.htm">Backup</a>
+                </body></html>
+                """.trimIndent()
+            )
+        }
+        server.createContext("/saveconf.htm") { ex ->
+            if (!isAuthed(ex)) return@createContext sendText(ex, 401, "Unauthorized")
+            sendText(
+                ex,
+                200,
+                """<html><body><form method="POST" action="/submit.htm"><input type="submit" name="submit.htm?saveconf.htm" value="Back Settings"></form></body></html>"""
+            )
         }
         server.createContext("/urlfilter.htm") { ex ->
             if (!isAuthed(ex)) return@createContext sendText(ex, 401, "Unauthorized")
@@ -190,6 +220,14 @@ class DLinkDsl124Phase2Test {
         }
         server.createContext("/password.htm") { ex ->
             if (!isAuthed(ex)) return@createContext sendText(ex, 401, "Unauthorized")
+            if (ex.requestMethod.equals("GET", ignoreCase = true)) {
+                sendText(
+                    ex,
+                    200,
+                    """<html><body><form method="POST" action="/password.htm"><input type="password" name="oldpass"><input type="password" name="newpass"><input type="password" name="confpass"><input type="submit" name="submit.htm?password.htm" value="Save Changes"></form></body></html>"""
+                )
+                return@createContext
+            }
             val p = parseForm(readBody(ex))
             if (p["oldpass"] == adminPass && !p["newpass"].isNullOrBlank()) {
                 callLog.add("POST /password.htm")
@@ -201,6 +239,14 @@ class DLinkDsl124Phase2Test {
         }
         server.createContext("/reboot.htm") { ex ->
             if (!isAuthed(ex)) return@createContext sendText(ex, 401, "Unauthorized")
+            if (ex.requestMethod.equals("GET", ignoreCase = true)) {
+                sendText(
+                    ex,
+                    200,
+                    """<html><body><form method="POST" action="/reboot.htm"><input type="submit" name="submit.htm?reboot.htm" value="Reboot"></form></body></html>"""
+                )
+                return@createContext
+            }
             callLog.add("POST /reboot.htm")
             rebootCalled = true
             sendText(ex, 200, "Rebooting")

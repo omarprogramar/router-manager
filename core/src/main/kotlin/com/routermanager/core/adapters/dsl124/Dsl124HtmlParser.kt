@@ -35,14 +35,41 @@ object Dsl124HtmlParser {
 
     fun looksLikeLoginPage(html: String): Boolean {
         val lower = html.lowercase()
+        // Never misclassify a real DSL-124 XML backup as a login page.
+        if (lower.contains("<config_information_file")) return false
+        // Explicit auth failure / session timeout / login redirect always mean login/session page.
+        if (lower.contains("invalid username or password") ||
+            lower.contains("password error") ||
+            lower.contains("authentication failed") ||
+            lower.contains("session expired") ||
+            lower.contains("session timeout") ||
+            lower.contains("session has expired") ||
+            lower.contains("please login") ||
+            lower.contains("please log in") ||
+            lower.contains("re-login") ||
+            LOGIN_REDIRECT_REGEX.containsMatchIn(lower)
+        ) {
+            return true
+        }
+        // Authenticated Wi-Fi PSK or admin password-change settings pages contain type="password" too!
+        val isSettingsPasswordPage = lower.contains("pskvalue") ||
+            lower.contains("wpapsk") ||
+            lower.contains("passphrase") ||
+            lower.contains("oldpass") ||
+            lower.contains("newpass") ||
+            lower.contains("confpass")
+        if (isSettingsPasswordPage) return false
+
         return lower.contains("type=\"password\"") ||
             lower.contains("type='password'") ||
             lower.contains("type=password") ||
-            lower.contains("login.cgi") ||
-            lower.contains("invalid username or password") ||
-            lower.contains("password error") ||
-            lower.contains("authentication failed")
+            lower.contains("login.cgi")
     }
+
+    private val LOGIN_REDIRECT_REGEX = Regex(
+        "(?is)(?:window|top|parent|self)?\\.?location(?:\\.href)?\\s*=\\s*[\"'][^\"']*login|" +
+            "<meta[^>]+http-equiv\\s*=\\s*[\"']?refresh[\"']?[^>]+url\\s*=[^\"'>]*login"
+    )
 
     fun looksLikeAuthError(html: String): Boolean {
         val lower = html.lowercase()

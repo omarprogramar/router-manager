@@ -8,7 +8,7 @@
     android:orientation="vertical"
     android:tag="screen_bg">
 
-    <!-- Top App Bar -->
+    <!-- Calm Top App Bar -->
     <LinearLayout
         android:id="@+id/top_bar"
         android:layout_width="match_parent"
@@ -16,10 +16,10 @@
         android:background="@color/primary"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingStart="16dp"
-        android:paddingTop="13dp"
+        android:paddingStart="18dp"
+        android:paddingTop="14dp"
         android:paddingEnd="14dp"
-        android:paddingBottom="13dp"
+        android:paddingBottom="14dp"
         android:tag="header_bg">
 
         <LinearLayout
@@ -53,10 +53,9 @@
             android:layout_height="wrap_content"
             android:layout_marginEnd="6dp"
             android:background="@drawable/bg_pill"
-            android:backgroundTint="#115E59"
-            android:paddingStart="9dp"
+            android:paddingStart="10dp"
             android:paddingTop="5dp"
-            android:paddingEnd="9dp"
+            android:paddingEnd="10dp"
             android:paddingBottom="5dp"
             android:tag="header_pill"
             android:text="● مباشر"
@@ -67,25 +66,23 @@
 
         <TextView
             android:id="@+id/btn_dark_toggle"
-            android:layout_width="38dp"
+            android:layout_width="36dp"
             android:layout_height="34dp"
             android:layout_marginEnd="6dp"
             android:background="@drawable/bg_pill"
-            android:backgroundTint="#115E59"
             android:gravity="center"
             android:tag="header_pill"
             android:text="🌙"
-            android:textSize="15sp" />
+            android:textSize="14sp" />
 
         <TextView
             android:id="@+id/btn_header_logout"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:background="@drawable/bg_pill"
-            android:backgroundTint="#115E59"
-            android:paddingStart="10dp"
+            android:paddingStart="11dp"
             android:paddingTop="6dp"
-            android:paddingEnd="10dp"
+            android:paddingEnd="11dp"
             android:paddingBottom="6dp"
             android:tag="header_pill"
             android:text="@string/btn_disconnect"
@@ -95,21 +92,57 @@
             android:visibility="gone" />
     </LinearLayout>
 
-    <!-- Status / Feedback Banner -->
-    <TextView
-        android:id="@+id/tv_global_banner"
+    <!-- Single-Shot Dismissible Banner (auto-clears on screen change) -->
+    <LinearLayout
+        android:id="@+id/banner_container"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginStart="14dp"
-        android:layout_marginTop="10dp"
-        android:layout_marginEnd="14dp"
-        android:background="@drawable/bg_banner_ok"
-        android:padding="11dp"
+        android:layout_marginStart="16dp"
+        android:layout_marginTop="12dp"
+        android:layout_marginEnd="16dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="12dp"
+        android:paddingTop="9dp"
+        android:paddingEnd="8dp"
+        android:paddingBottom="9dp"
         android:tag="banner_ok"
-        android:textColor="@color/ok_text"
-        android:textSize="13sp"
-        android:textStyle="bold"
-        android:visibility="gone" />
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/tv_global_banner"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="2"
+            android:textSize="12.5sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/btn_banner_details"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:paddingStart="8dp"
+            android:paddingTop="4dp"
+            android:paddingEnd="8dp"
+            android:paddingBottom="4dp"
+            android:text="تفاصيل"
+            android:textSize="11sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/btn_banner_close"
+            android:layout_width="30dp"
+            android:layout_height="30dp"
+            android:layout_marginStart="4dp"
+            android:gravity="center"
+            android:text="✕"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+    </LinearLayout>
 
     <!-- Screen Container -->
     <FrameLayout
@@ -127,25 +160,28 @@
         <include layout="@layout/screen_diagnostics" />
     </FrameLayout>
 
-    <!-- 5-Tab Bottom Navigation Bar -->
+    <!-- Spacious 5-Tab Bottom Navigation Bar -->
     <LinearLayout
         android:id="@+id/bottom_nav"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:background="@color/bg_nav"
-        android:elevation="8dp"
         android:orientation="horizontal"
-        android:paddingTop="6dp"
-        android:paddingBottom="8dp"
+        android:paddingStart="6dp"
+        android:paddingTop="8dp"
+        android:paddingEnd="6dp"
+        android:paddingBottom="10dp"
         android:tag="nav_bg"
         android:visibility="gone">
 
         <TextView
             android:id="@+id/nav_home"
             android:layout_width="0dp"
-            android:layout_height="46dp"
+            android:layout_height="48dp"
             android:layout_weight="1"
             android:gravity="center"
+            android:paddingTop="4dp"
+            android:paddingBottom="4dp"
             android:text="🏠\nالرئيسية"
             android:textColor="@color/primary"
             android:textSize="11sp"
@@ -154,9 +190,11 @@
         <TextView
             android:id="@+id/nav_devices"
             android:layout_width="0dp"
-            android:layout_height="46dp"
+            android:layout_height="48dp"
             android:layout_weight="1"
             android:gravity="center"
+            android:paddingTop="4dp"
+            android:paddingBottom="4dp"
             android:text="📱\nالأجهزة"
             android:textColor="@color/text_secondary"
             android:textSize="11sp"
@@ -165,9 +203,11 @@
         <TextView
             android:id="@+id/nav_network"
             android:layout_width="0dp"
-            android:layout_height="46dp"
+            android:layout_height="48dp"
             android:layout_weight="1"
             android:gravity="center"
+            android:paddingTop="4dp"
+            android:paddingBottom="4dp"
             android:text="📶\nالشبكة"
             android:textColor="@color/text_secondary"
             android:textSize="11sp"
@@ -176,10 +216,12 @@
         <TextView
             android:id="@+id/nav_blocking"
             android:layout_width="0dp"
-            android:layout_height="46dp"
+            android:layout_height="48dp"
             android:layout_weight="1"
             android:gravity="center"
-            android:text="🚫\nالحظر"
+            android:paddingTop="4dp"
+            android:paddingBottom="4dp"
+            android:text="🛡️\nالحظر"
             android:textColor="@color/text_secondary"
             android:textSize="11sp"
             android:textStyle="bold" />
@@ -187,10 +229,12 @@
         <TextView
             android:id="@+id/nav_security"
             android:layout_width="0dp"
-            android:layout_height="46dp"
+            android:layout_height="48dp"
             android:layout_weight="1"
             android:gravity="center"
-            android:text="🛡️\nالأمان"
+            android:paddingTop="4dp"
+            android:paddingBottom="4dp"
+            android:text="⚙️\nالأمان"
             android:textColor="@color/text_secondary"
             android:textSize="11sp"
             android:textStyle="bold" />
@@ -201,17 +245,15 @@
         android:id="@+id/loading_bar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="#E6FFFFFF"
         android:gravity="center"
         android:orientation="horizontal"
-        android:padding="10dp"
+        android:padding="12dp"
         android:tag="loading_bg"
         android:visibility="gone">
 
         <ProgressBar
-            android:layout_width="20dp"
-            android:layout_height="20dp"
-            android:indeterminateTint="@color/primary" />
+            android:layout_width="18dp"
+            android:layout_height="18dp" />
 
         <TextView
             android:id="@+id/tv_loading_text"
@@ -220,7 +262,6 @@
             android:layout_marginStart="10dp"
             android:tag="t_primary"
             android:text="جارٍ الاتصال بالمودم..."
-            android:textColor="@color/text_primary"
             android:textSize="13sp" />
     </LinearLayout>
 

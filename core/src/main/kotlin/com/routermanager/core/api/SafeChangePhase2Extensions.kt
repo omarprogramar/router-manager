@@ -643,17 +643,41 @@ fun SafeChangeExecutor.rebootRouterSafely(
         is AdapterResult.Failure -> return b
     }
     val write = adapter.reboot()
-    if (write is AdapterResult.Failure) {
+    val writeErr = (write as? AdapterResult.Failure)?.error
+    if (writeErr != null) {
+        val dropped = writeErr is RouterError.StreamDropped || writeErr is RouterError.ConnectionTimeout
+        if (dropped) {
+            val stillUp = adapter.getRouterInfo() is AdapterResult.Success
+            return AdapterResult.Success(
+                VerifiedChangeResult(
+                    applied = !stillUp,
+                    verified = !stillUp,
+                    backupRecord = backup,
+                    messageArabic = if (!stillUp) {
+                        "انقطع اتصال المودم بعد أمر إعادة التشغيل (مؤكد). انتظر نحو دقيقة ثم أعد الاتصال."
+                    } else {
+                        "انقطع الاتصال لحظيًا لكن المودم ما زال يستجيب؛ لم يتأكد بدء إعادة التشغيل."
+                    }
+                )
+            )
+        }
         return AdapterResult.Success(
-            VerifiedChangeResult(false, false, backup, "حُفظت نسخة احتياطية لكن فشل أمر إعادة التشغيل: ${write.error.messageArabic}")
+            VerifiedChangeResult(false, false, backup, "فشل أمر إعادة التشغيل: ${writeErr.messageArabic}")
         )
     }
+
+    // Honest verification: check whether modem actually stopped responding to start rebooting
+    val wentDown = adapter.getRouterInfo() is AdapterResult.Failure
     return AdapterResult.Success(
         VerifiedChangeResult(
             applied = true,
-            verified = true,
+            verified = wentDown,
             backupRecord = backup,
-            messageArabic = "حُفظت لقطة أمان (${backup.sha256Short}) وأُرسل أمر إعادة التشغيل بنجاح. سينقطع الاتصال لحوالي دقيقة ثم أعد الاتصال."
+            messageArabic = if (wentDown) {
+                "انقطع اتصال المودم بعد أمر إعادة التشغيل (مؤكد). انتظر نحو دقيقة ثم أعد الاتصال."
+            } else {
+                "أُرسل أمر إعادة التشغيل لكن المودم ما زال يستجيب الآن؛ قد يبدأ خلال لحظات أو لم ينفّذه."
+            }
         )
     )
 }
