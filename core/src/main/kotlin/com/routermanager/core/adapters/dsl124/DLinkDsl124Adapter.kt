@@ -41,6 +41,8 @@ class DLinkDsl124Adapter(
     private val defaultPort: Int = 80
 ) : RouterAdapter {
 
+    override fun diagnosticsLog(): com.routermanager.core.http.HttpDiagnosticsLog = httpClient.diagnostics
+
     override val adapterId: String = "dlink-dsl124-me100"
     override val displayNameArabic: String = "D-Link DSL-124 (ME_1.00)"
     override val supportedModels: List<String> = listOf("DSL-124", "ME_1.00")
@@ -275,22 +277,170 @@ class DLinkDsl124Adapter(
 
     override fun downloadBackup(): AdapterResult<ByteArray> {
         val targetBase = requireBaseUrl() ?: return AdapterResult.Failure(RouterError.SessionExpired())
-        guardAllowedPath(Dsl124Endpoints.BACKUP_SUBMIT)
-        return when (
-            val res = httpClient.postForm(
-                baseUrl = targetBase,
-                path = Dsl124Endpoints.BACKUP_SUBMIT,
-                form = mapOf(Dsl124Endpoints.BACKUP_FORM_KEY to Dsl124Endpoints.BACKUP_FORM_VALUE)
+
+        // Attempt 1..N: try documented DSL-124 ME_1.00 path (/form2saveConf.cgi) FIRST
+        // with literal raw body `submit.htm?saveconf.htm=Back+Settings` (never %3F-encoded!)
+        // over our tolerant raw Socket HTTP client (handles `Server: Virtual Web 0.9`).
+        val tried = LinkedHashSet<String>()
+        var lastError: RouterError = RouterError.BackupFailed("لم يرسل المودم ملف نسخة احتياطية صالحًا.")
+
+        for (candidatePath in Dsl124Endpoints.BACKUP_CANDIDATES) {
+            if (!isPathAllowed(candidatePath)) continue
+            tried.add(candidatePath)
+            val outcome = tryDownloadBackupFrom(
+                targetBase = targetBase,
+                path = candidatePath,
+                rawBody = Dsl124Endpoints.BACKUP_RAW_BODY,
+                refererPath = Dsl124Endpoints.BACKUP_PAGE
             )
-        ) {
-            is HttpResult.Err -> AdapterResult.Failure(res.error)
-            is HttpResult.Ok -> {
-                val http = res.response
-                if (http.code == 401 || http.code == 403) AdapterResult.Failure(RouterError.SessionExpired())
-                else if (http.code !in 200..299 || http.bodyBytes.isEmpty()) AdapterResult.Failure(RouterError.BackupFailed("استجابة المودم غير صالحة (HTTP ${http.code})."))
-                else AdapterResult.Success(http.bodyBytes)
+            if (outcome is AdapterResult.Success) return outcome
+            val err = (outcome as AdapterResult.Failure).error
+            if (err is RouterError.SessionExpired) return outcome
+            lastError = err
+        }
+
+        // Dynamic fallback: fetch /saveconf.htm and discover real <form action="..."> & submit button
+        if (isPathAllowed(Dsl124Endpoints.BACKUP_PAGE)) {
+            val pageRes = httpGetSafe(targetBase, Dsl124Endpoints.BACKUP_PAGE)
+            if (pageRes is AdapterResult.Success && !Dsl124HtmlParser.looksLikeLoginPage(pageRes.data)) {
+                val discovered = discoverBackupForm(pageRes.data)
+                if (discovered != null && isPathAllowed(discovered.first)) {
+                    httpClient.recordDiagnosticNote(
+                        "DISCOVER",
+                        Dsl124Endpoints.BACKUP_PAGE,
+                        "discovered form action=${discovered.first}"
+                    )
+                    val key = "${discovered.first}|${discovered.second}"
+                    if (!tried.contains(key)) {
+                        val outcome = tryDownloadBackupFrom(
+                            targetBase = targetBase,
+                            path = discovered.first,
+                            rawBody = discovered.second,
+                            refererPath = Dsl124Endpoints.BACKUP_PAGE
+                        )
+                        if (outcome is AdapterResult.Success) return outcome
+                        val err = (outcome as AdapterResult.Failure).error
+                        if (err is RouterError.SessionExpired) return outcome
+                        lastError = err
+                    }
+                }
             }
         }
+
+        return AdapterResult.Failure(lastError)
+    }
+
+    private fun tryDownloadBackupFrom(
+        targetBase: String,
+        path: String,
+        rawBody: String,
+        refererPath: String
+    ): AdapterResult<ByteArray> {
+        guardAllowedPath(path)
+        val res = httpClient.postRawForm(
+            baseUrl = targetBase,
+            path = path,
+            rawFormBody = rawBody,
+            refererPath = refererPath,
+            preferRawSocket = true
+        )
+        if (res is HttpResult.Err) {
+            return AdapterResult.Failure(res.error)
+        }
+        val http = (res as HttpResult.Ok).response
+        if (http.code == 401 || http.code == 403) {
+            return AdapterResult.Failure(RouterError.SessionExpired())
+        }
+        if (http.code !in 200..299) {
+            return AdapterResult.Failure(
+                RouterError.BackupFailed("رفض المودم طلب النسخة الاحتياطية (رمز HTTP ${http.code}). افتح شاشة التشخيص لنسخ التقرير.")
+            )
+        }
+        return validateBackupResponse(path, http)
+    }
+
+    private fun validateBackupResponse(path: String, http: com.routermanager.core.http.HttpResponse): AdapterResult<ByteArray> {
+        val bytes = http.bodyBytes
+        if (bytes.isEmpty()) {
+            httpClient.recordDiagnosticNote("VALIDATE", path, "rejected empty body")
+            return AdapterResult.Failure(RouterError.BackupFailed("أعاد المودم ملف نسخة احتياطية فارغًا."))
+        }
+        val headText = String(bytes, 0, bytes.size.coerceAtMost(512), Charsets.ISO_8859_1).lowercase()
+        val tailText = String(
+            bytes,
+            (bytes.size - 256).coerceAtLeast(0),
+            bytes.size.coerceAtMost(256),
+            Charsets.ISO_8859_1
+        ).lowercase()
+
+        if (Dsl124HtmlParser.looksLikeLoginPage(headText)) {
+            httpClient.recordDiagnosticNote("VALIDATE", path, "rejected login HTML page")
+            return AdapterResult.Failure(RouterError.SessionExpired())
+        }
+        if (headText.contains("<!doctype") || headText.contains("<html") || headText.contains("<form")) {
+            httpClient.recordDiagnosticNote("VALIDATE", path, "rejected HTML response (${bytes.size}B)")
+            return AdapterResult.Failure(RouterError.BackupFailed("أعاد المودم صفحة ويب بدل ملف النسخة الاحتياطية."))
+        }
+
+        // Exact DSL-124 ME_1.00 XML backup completeness check: <Config_Information_File_...>...</Config_Information_File_...>
+        if (headText.contains("<config_information_file")) {
+            if (!tailText.contains("</config_information_file")) {
+                httpClient.recordDiagnosticNote("VALIDATE", path, "rejected truncated Config_Information_File (${bytes.size}B)")
+                return AdapterResult.Failure(RouterError.TruncatedResponse("وصل ملف النسخة الاحتياطية ناقصًا قبل نهاية الملف. أعد المحاولة."))
+            }
+            httpClient.recordDiagnosticNote("VALIDATE", path, "valid complete Config_Information_File (${bytes.size}B)")
+            return AdapterResult.Success(bytes)
+        }
+
+        if (http.truncated) {
+            httpClient.recordDiagnosticNote("VALIDATE", path, "rejected stream-truncated non-XML payload (${bytes.size}B)")
+            return AdapterResult.Failure(RouterError.TruncatedResponse())
+        }
+
+        val ct = http.headerFirst("Content-Type").orEmpty().lowercase()
+        val disp = http.headerFirst("Content-Disposition").orEmpty().lowercase()
+        val looksBinaryOrAttachment = ct.contains("octet-stream") || disp.contains("attachment") || bytes.size >= 10
+        if (!looksBinaryOrAttachment) {
+            httpClient.recordDiagnosticNote("VALIDATE", path, "rejected suspicious tiny payload (${bytes.size}B)")
+            return AdapterResult.Failure(RouterError.BackupFailed("حجم النسخة الاحتياطية المستلمة صغير جدًا وغير صالح."))
+        }
+
+        httpClient.recordDiagnosticNote("VALIDATE", path, "accepted backup payload (${bytes.size}B)")
+        return AdapterResult.Success(bytes)
+    }
+
+    private fun discoverBackupForm(html: String): Pair<String, String>? {
+        val formMatch = Regex("(?is)<form\\b[^>]*action\\s*=\\s*[\"']?([^\"'\\s>]+)[\"']?[^>]*>(.*?)</form>").findAll(html)
+            .firstOrNull { match ->
+                val body = match.groupValues[2].lowercase()
+                body.contains("saveconf") || body.contains("back") || body.contains("backup")
+            } ?: return null
+
+        val rawAction = formMatch.groupValues[1].trim()
+        val actionPath = if (rawAction.startsWith("/")) rawAction else "/$rawAction"
+        val body = formMatch.groupValues[2]
+
+        val submitMatch = Regex("(?is)<input\\b[^>]*type\\s*=\\s*[\"']?submit[\"']?[^>]*>").findAll(body)
+            .firstOrNull { tag ->
+                val l = tag.value.lowercase()
+                l.contains("back") || l.contains("save") || l.contains("backup")
+            } ?: return actionPath to Dsl124Endpoints.BACKUP_RAW_BODY
+
+        val name = Regex("(?i)name\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s>]+))").find(submitMatch.value)
+            ?.let { it.groupValues[1].ifEmpty { it.groupValues[2].ifEmpty { it.groupValues[3] } } }
+            .orEmpty()
+        val value = Regex("(?i)value\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s>]+))").find(submitMatch.value)
+            ?.let { it.groupValues[1].ifEmpty { it.groupValues[2].ifEmpty { it.groupValues[3] } } }
+            .orEmpty()
+            .replace(" ", "+")
+
+        return if (name.isNotBlank()) actionPath to "$name=$value"
+        else actionPath to Dsl124Endpoints.BACKUP_RAW_BODY
+    }
+
+    private fun isPathAllowed(path: String): Boolean {
+        val lower = path.lowercase()
+        return Dsl124Endpoints.FORBIDDEN_PATH_KEYWORDS.none { lower.contains(it) }
     }
 
     override fun restoreBackup(payload: ByteArray): AdapterResult<Unit> {

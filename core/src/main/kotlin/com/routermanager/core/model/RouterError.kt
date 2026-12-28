@@ -1,7 +1,7 @@
 package com.routermanager.core.model
 
 /**
- * Explicit typed errors mapped directly to clear Arabic messages without crashing the app.
+ * Explicit typed errors mapped directly to clear Arabic messages without exposing raw English stack errors.
  */
 sealed class RouterError(val messageArabic: String) {
     data class WrongPassword(
@@ -24,6 +24,14 @@ sealed class RouterError(val messageArabic: String) {
         val gatewayIp: String
     ) : RouterError("انتهت مهلة الاتصال بالمودم ($gatewayIp). تحقق من قوة الإشارة وأعد المحاولة.")
 
+    data class StreamDropped(
+        val detail: String = "قطع المودم الاتصال قبل إكمال الرد. أعد المحاولة أو افتح شاشة التشخيص لنسخ التقرير."
+    ) : RouterError(detail)
+
+    data class TruncatedResponse(
+        val detail: String = "وصل الرد من المودم ناقصًا قبل اكتمال الملف. أعد المحاولة أو افتح شاشة التشخيص لنسخ التقرير."
+    ) : RouterError(detail)
+
     data class SessionExpired(
         val detail: String = "انتهت جلسة الدخول إلى المودم. سجّل الدخول مجددًا."
     ) : RouterError(detail)
@@ -34,7 +42,7 @@ sealed class RouterError(val messageArabic: String) {
 
     data class BackupFailed(
         val reason: String
-    ) : RouterError("تم إلغاء التغيير لأن أخذ النسخة الاحتياطية فشل: $reason")
+    ) : RouterError("تم إلغاء التغيير لأن أخذ النسخة الاحتياطية لم يكتمل: $reason")
 
     data class VerificationFailed(
         val detail: String
@@ -49,8 +57,8 @@ sealed class RouterError(val messageArabic: String) {
     ) : RouterError("تعذّر قراءة صفحة المودم ($pageName). قد يختلف إصدار الواجهة عن DSL-124 ME_1.00.")
 
     data class Unexpected(
-        val detail: String
-    ) : RouterError("حدث خطأ غير متوقع: $detail")
+        val detail: String = "تعذّر إتمام الطلب مع المودم. افتح شاشة التشخيص لنسخ التقرير."
+    ) : RouterError(detail)
 }
 
 sealed class AdapterResult<out T> {

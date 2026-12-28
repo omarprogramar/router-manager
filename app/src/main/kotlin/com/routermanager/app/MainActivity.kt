@@ -2,7 +2,11 @@ package com.routermanager.app
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.res.ColorStateList
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -76,7 +80,7 @@ import java.util.concurrent.Executors
  */
 class MainActivity : Activity() {
 
-    private enum class Screen { CONNECT, HOME, DEVICES, NETWORK, BLOCKING, SECURITY }
+    private enum class Screen { CONNECT, HOME, DEVICES, NETWORK, BLOCKING, SECURITY, DIAGNOSTICS }
     private enum class DeviceFilter { ALL, GUESTS, BLOCKED }
 
     private val worker = Executors.newSingleThreadExecutor()
@@ -92,7 +96,10 @@ class MainActivity : Activity() {
     // Cached state
     private var isDarkMode = false
     private var autoRefreshEnabled = true
+    private var isBusy = false
     private var activeScreen: Screen = Screen.CONNECT
+    private var previousScreen: Screen = Screen.HOME
+    private var lastBackupSummary: String = "لم يُجرَ بعد"
     private var deviceFilter: DeviceFilter = DeviceFilter.ALL
     private var blockTargetMac: String = ContentBlockingCatalog.TARGET_ALL_NETWORK
     private var blockTargetLabel: String = "الشبكة كلها (ALL)"
@@ -113,7 +120,9 @@ class MainActivity : Activity() {
 
     private val autoRefreshTask = object : Runnable {
         override fun run() {
-            if (activeScreen != Screen.CONNECT && autoRefreshEnabled && routerInfo != null) {
+            if (!isBusy && activeScreen != Screen.CONNECT && activeScreen != Screen.DIAGNOSTICS &&
+                autoRefreshEnabled && routerInfo != null
+            ) {
                 refreshLiveStatusSilently()
             }
             mainHandler.postDelayed(this, AUTO_REFRESH_INTERVAL_MS)
@@ -145,6 +154,7 @@ class MainActivity : Activity() {
     private lateinit var screenNetwork: View
     private lateinit var screenBlocking: View
     private lateinit var screenSecurity: View
+    private lateinit var screenDiagnostics: View
 
     // Connect widgets
     private lateinit var tvDiscoveryStatus: TextView
@@ -215,6 +225,7 @@ class MainActivity : Activity() {
     private lateinit var etAdminNewPass: EditText
     private lateinit var backupsContainer: LinearLayout
     private lateinit var tvEventLogFull: TextView
+    private lateinit var tvDiagReport: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -280,6 +291,7 @@ class MainActivity : Activity() {
         screenNetwork = findViewById(R.id.screen_network)
         screenBlocking = findViewById(R.id.screen_blocking)
         screenSecurity = findViewById(R.id.screen_security)
+        screenDiagnostics = findViewById(R.id.screen_diagnostics)
 
         tvDiscoveryStatus = findViewById(R.id.tv_discovery_status)
         etGatewayIp = findViewById(R.id.et_gateway_ip)
@@ -345,6 +357,7 @@ class MainActivity : Activity() {
         etAdminNewPass = findViewById(R.id.et_admin_new_pass)
         backupsContainer = findViewById(R.id.backups_list_container)
         tvEventLogFull = findViewById(R.id.tv_event_log_full)
+        tvDiagReport = findViewById(R.id.tv_diag_report)
     }
 
     private fun wireListeners() {
@@ -433,6 +446,17 @@ class MainActivity : Activity() {
         findViewById<Button>(R.id.btn_clear_events).setOnClickListener {
             eventLog.clear()
             renderEventLog()
+        }
+        findViewById<Button>(R.id.btn_open_diagnostics).setOnClickListener { openDiagnostics() }
+        tvGlobalBanner.setOnClickListener { openDiagnostics() }
+        findViewById<Button>(R.id.btn_diag_copy).setOnClickListener { copyDiagnosticsReport() }
+        findViewById<Button>(R.id.btn_diag_test_backup).setOnClickListener { runBackupDiagnosticOnly() }
+        findViewById<Button>(R.id.btn_diag_clear).setOnClickListener {
+            activeAdapter.diagnosticsLog()?.clear()
+            renderDiagnostics()
+        }
+        findViewById<Button>(R.id.btn_diag_back).setOnClickListener {
+            showScreen(previousScreen)
         }
     }
 
@@ -1204,10 +1228,14 @@ class MainActivity : Activity() {
             runOnUiThread {
                 setLoading(false)
                 when (res) {
-                    is AdapterResult.Failure -> showBanner(res.error.messageArabic, true)
+                    is AdapterResult.Failure -> {
+                        lastBackupSummary = "فشل: ${res.error.messageArabic}"
+                        showBanner("${res.error.messageArabic}\n(اضغط هنا لفتح التشخيص ونسخ التقرير لعمور)", true)
+                    }
                     is AdapterResult.Success -> {
                         val kb = String.format(Locale.US, "%.1f", res.data.sizeBytes / 1024.0)
                         val msg = "تم حفظ نسخة احتياطية ($kb ك.ب • ${res.data.sha256Short})."
+                        lastBackupSummary = "نجح ($kb ك.ب • ${res.data.sha256Short})"
                         showBanner(msg, false)
                         logEvent("نسخ", msg)
                         renderBackupsList()
@@ -1248,6 +1276,7 @@ class MainActivity : Activity() {
                     Screen.NETWORK -> refreshNetworkSection()
                     Screen.BLOCKING -> refreshBlockingSection()
                     Screen.SECURITY -> refreshSecuritySection()
+                    Screen.DIAGNOSTICS -> renderDiagnostics()
                     Screen.CONNECT -> Unit
                 }
             }
@@ -1290,6 +1319,57 @@ class MainActivity : Activity() {
             })
         }
 
+    private fun openDiagnostics() {
+        if (activeScreen != Screen.DIAGNOSTICS) previousScreen = activeScreen
+        renderDiagnostics()
+        showScreen(Screen.DIAGNOSTICS)
+    }
+
+    private fun buildDiagnosticsReport(): String {
+        val log = activeAdapter.diagnosticsLog()
+        val gw = routerInfo?.gatewayIp ?: etGatewayIp.text.toString().trim().ifBlank { "غير متصل" }
+        return log?.formatReport(
+            appVersion = BuildConfig.VERSION_NAME,
+            androidVersion = "API ${Build.VERSION.SDK_INT} (${Build.VERSION.RELEASE})",
+            gatewayIp = gw,
+            adapterId = activeAdapter.adapterId,
+            lastBackupSummary = lastBackupSummary
+        ) ?: "لا يتوفر سجل تشخيص لهذا المحول."
+    }
+
+    private fun renderDiagnostics() {
+        tvDiagReport.text = buildDiagnosticsReport()
+    }
+
+    private fun copyDiagnosticsReport() {
+        val report = buildDiagnosticsReport()
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        cm?.setPrimaryClip(ClipData.newPlainText("RouterManager Diagnostics", report))
+        showBanner("تم نسخ تقرير التشخيص (بدون أي كلمات مرور). يمكنك لصقه وإرساله إلى عمور.", isError = false)
+    }
+
+    private fun runBackupDiagnosticOnly() {
+        setLoading(true, "جارٍ اختبار تنزيل النسخة الاحتياطية فقط (دون تغيير أي إعداد)...")
+        worker.execute {
+            val res = activeAdapter.downloadBackup()
+            runOnUiThread {
+                setLoading(false)
+                when (res) {
+                    is AdapterResult.Success -> {
+                        val kb = String.format(Locale.US, "%.1f", res.data.size / 1024.0)
+                        lastBackupSummary = "اختبار ناجح ($kb ك.ب)"
+                        showBanner("نجح اختبار النسخة الاحتياطية ($kb ك.ب). لم يتغير أي إعداد في المودم.", isError = false)
+                    }
+                    is AdapterResult.Failure -> {
+                        lastBackupSummary = "فشل الاختبار: ${res.error.messageArabic}"
+                        showBanner(res.error.messageArabic, isError = true)
+                    }
+                }
+                renderDiagnostics()
+            }
+        }
+    }
+
     private fun showScreen(target: Screen) {
         activeScreen = target
         screenConnect.visibility = if (target == Screen.CONNECT) View.VISIBLE else View.GONE
@@ -1298,8 +1378,9 @@ class MainActivity : Activity() {
         screenNetwork.visibility = if (target == Screen.NETWORK) View.VISIBLE else View.GONE
         screenBlocking.visibility = if (target == Screen.BLOCKING) View.VISIBLE else View.GONE
         screenSecurity.visibility = if (target == Screen.SECURITY) View.VISIBLE else View.GONE
+        screenDiagnostics.visibility = if (target == Screen.DIAGNOSTICS) View.VISIBLE else View.GONE
 
-        val connected = target != Screen.CONNECT
+        val connected = target != Screen.CONNECT && target != Screen.DIAGNOSTICS
         bottomNav.visibility = if (connected) View.VISIBLE else View.GONE
         btnLogout.visibility = if (connected) View.VISIBLE else View.GONE
         tvLiveIndicator.visibility = if (connected) View.VISIBLE else View.GONE
@@ -1311,8 +1392,9 @@ class MainActivity : Activity() {
             Screen.NETWORK -> "الواي فاي والشبكة"
             Screen.BLOCKING -> "حظر المحتوى"
             Screen.SECURITY -> "الأمان والنسخ"
+            Screen.DIAGNOSTICS -> "التشخيص"
         }
-        tvHeaderSubtitle.text = if (connected) {
+        tvHeaderSubtitle.text = if (target != Screen.CONNECT) {
             routerInfo?.let { "${it.model} • ${it.gatewayIp}" } ?: activeAdapter.displayNameArabic
         } else {
             getString(R.string.app_subtitle)
@@ -1339,6 +1421,7 @@ class MainActivity : Activity() {
     }
     private fun hideBanner() { tvGlobalBanner.visibility = View.GONE }
     private fun setLoading(loading: Boolean, text: String = "جارٍ التحميل...") {
+        isBusy = loading
         loadingBar.visibility = if (loading) View.VISIBLE else View.GONE
         tvLoadingText.text = text
         btnConnect.isEnabled = !loading
